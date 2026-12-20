@@ -52,6 +52,13 @@ jobs:
           $code = $LASTEXITCODE
           Write-Output "pluginval exit code: $code"
           $log | Out-File pluginval.log
+          Write-Output "pluginval: $($log.Count) log lines; tail:"
+          $log | Select-Object -Last 25 | ForEach-Object { Write-Output "  $_" }
+          $passed = ($log | Select-String -SimpleMatch 'SUCCESS' | Measure-Object).Count -gt 0
+          if ($code -eq 0 -and -not $passed) {
+            Write-Output "::error title=pluginval::exit code 0 but no SUCCESS line - treating as failure"
+            $code = 1
+          }
           if ($code -ne 0) {
             # Surface failures as annotations (visible on the run page without opening logs)
             $hits = $log | Select-String -Pattern '!!!|FAILED|Failed|failed|Error|assert' | Select-Object -First 8
