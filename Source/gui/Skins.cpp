@@ -1,0 +1,173 @@
+#include "Skins.h"
+
+namespace Photon
+{
+using juce::Colour;
+
+static std::array<Skin, 3> makeSkins()
+{
+    std::array<Skin, 3> s;
+
+    // 1. Neptune Blue — brushed metallic blue, SynchroComp 5000 family look.
+    auto& b = s[0];
+    b.name = "Neptune Blue";
+    b.panelTop = Colour (0xff2c5f9e); b.panelBottom = Colour (0xff163764); b.brushStreak = Colour (0x14ffffff); b.brushed = true;
+    b.legend = Colour (0xffeef4ff); b.legendDim = Colour (0xffa9c2e6);
+    b.sectionBar = Colour (0xffd9e6f7); b.sectionText = Colour (0xff10284a);
+    b.knobBody = Colour (0xff1a1f2a); b.knobRim = Colour (0xff8ea6c8); b.knobCap = Colour (0xff303848);
+    b.knobPointer = Colour (0xffffffff); b.knobArc = Colour (0xff6fd3ff);
+    b.buttonBody = Colour (0xffc9d3e0); b.buttonEdge = Colour (0xff0d1c33);
+    b.ledOn = Colour (0xff4fe3ff); b.ledOff = Colour (0xff22344f);
+    b.oledBg = Colour (0xff02070d); b.oledText = Colour (0xff7fe6ff); b.oledDim = Colour (0xff1f5a6e); b.oledFrame = Colour (0xff0b1a2c);
+    b.gridBg = Colour (0xff0f2443); b.gridLine = Colour (0xff2c4f7c); b.gridOn = Colour (0xff7fe6ff);
+    b.gridAccent = Colour (0xffffc04d); b.gridSlide = Colour (0xff9d8cff); b.gridPlayhead = Colour (0x55ffffff);
+
+    // 2. Classic 1997 — industrial grey/silver, high-contrast red LEDs.
+    auto& c = s[1];
+    c.name = "Classic 1997";
+    c.panelTop = Colour (0xffb9bcbf); c.panelBottom = Colour (0xff8d9094); c.brushStreak = Colour (0x10ffffff); c.brushed = true;
+    c.legend = Colour (0xff111111); c.legendDim = Colour (0xff3b3d40);
+    c.sectionBar = Colour (0xff151515); c.sectionText = Colour (0xffe9e9e9);
+    c.knobBody = Colour (0xff141414); c.knobRim = Colour (0xff505050); c.knobCap = Colour (0xff262626);
+    c.knobPointer = Colour (0xfff2f2f2); c.knobArc = Colour (0xffe8341c);
+    c.buttonBody = Colour (0xff2a2a2a); c.buttonEdge = Colour (0xff000000);
+    c.ledOn = Colour (0xffff2a12); c.ledOff = Colour (0xff4a1610);
+    c.oledBg = Colour (0xff1a0402); c.oledText = Colour (0xffff4a2a); c.oledDim = Colour (0xff5a1a10); c.oledFrame = Colour (0xff222222);
+    c.gridBg = Colour (0xff2b2c2e); c.gridLine = Colour (0xff4b4d50); c.gridOn = Colour (0xffe9e9e9);
+    c.gridAccent = Colour (0xffff3a1c); c.gridSlide = Colour (0xffffb000); c.gridPlayhead = Colour (0x44ff2a12);
+
+    // 3. 2026 Reissue — dark matte chassis, white legends, amber OLED framing.
+    auto& r = s[2];
+    r.name = "2026 Reissue";
+    r.panelTop = Colour (0xff2a2b2e); r.panelBottom = Colour (0xff1c1d1f); r.brushStreak = Colour (0x00000000); r.brushed = false;
+    r.legend = Colour (0xfff4f4f4); r.legendDim = Colour (0xffb5b5b5);
+    r.sectionBar = Colour (0xffe9e9e9); r.sectionText = Colour (0xff1c1d1f);
+    r.knobBody = Colour (0xff121214); r.knobRim = Colour (0xff3d3e42); r.knobCap = Colour (0xff1d1e21);
+    r.knobPointer = Colour (0xffffffff); r.knobArc = Colour (0xffffb43a);
+    r.buttonBody = Colour (0xffd4d4d4); r.buttonEdge = Colour (0xff0c0c0c);
+    r.ledOn = Colour (0xffffb43a); r.ledOff = Colour (0xff3a2a14);
+    r.oledBg = Colour (0xff050505); r.oledText = Colour (0xfff3f3f3); r.oledDim = Colour (0xff4a4a4a); r.oledFrame = Colour (0xffffb43a);
+    r.gridBg = Colour (0xff17181a); r.gridLine = Colour (0xff3a3b3f); r.gridOn = Colour (0xfff3f3f3);
+    r.gridAccent = Colour (0xffffb43a); r.gridSlide = Colour (0xff7ec8ff); r.gridPlayhead = Colour (0x40ffffff);
+    return s;
+}
+
+const Skin& getSkin (int index)
+{
+    static const auto skins = makeSkins();
+    return skins[(size_t) juce::jlimit (0, 2, index)];
+}
+
+juce::StringArray skinNames() { return { "Neptune Blue", "Classic 1997", "2026 Reissue" }; }
+
+juce::Font panelFont (float height, bool bold)
+{
+    static const juce::String face = []
+    {
+        const auto installed = juce::Font::findAllTypefaceNames();
+        for (auto* candidate : { "Eurostile", "Eurostile LT Std", "Microgramma", "Michroma", "Bahnschrift", "Arial" })
+            if (installed.contains (candidate)) return juce::String (candidate);
+        return juce::Font::getDefaultSansSerifFontName();
+    }();
+    return juce::Font (juce::FontOptions (face, height, bold ? juce::Font::bold : juce::Font::plain))
+               .withHorizontalScale (face.startsWith ("Euro") || face == "Microgramma" ? 1.0f : 1.12f);
+}
+
+void SkinLookAndFeel::setSkin (const Skin& s)
+{
+    current = &s;
+    setColour (juce::ComboBox::backgroundColourId, s.oledBg);
+    setColour (juce::ComboBox::textColourId, s.oledText);
+    setColour (juce::ComboBox::outlineColourId, s.oledFrame);
+    setColour (juce::ComboBox::arrowColourId, s.oledText);
+    setColour (juce::PopupMenu::backgroundColourId, s.oledBg);
+    setColour (juce::PopupMenu::textColourId, s.oledText);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, s.oledDim);
+    setColour (juce::Label::textColourId, s.legend);
+    setColour (juce::TextButton::textColourOffId, s.legend);
+}
+
+void SkinLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
+                                        float start, float end, juce::Slider&)
+{
+    const auto& s = *current;
+    auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (2.f);
+    const float d = juce::jmin (bounds.getWidth(), bounds.getHeight());
+    auto r = bounds.withSizeKeepingCentre (d, d);
+    const auto c = r.getCentre();
+    const float angle = start + pos * (end - start);
+
+    // tick ring (hardware-style skirt markings)
+    g.setColour (s.legendDim.withAlpha (0.8f));
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float a = start + (end - start) * (float) i / 10.f;
+        auto p1 = c.getPointOnCircumference (d * 0.5f, a), p2 = c.getPointOnCircumference (d * 0.43f, a);
+        g.drawLine ({ p1, p2 }, i % 5 == 0 ? 1.4f : 0.8f);
+    }
+
+    // value arc
+    juce::Path arc;
+    arc.addCentredArc (c.x, c.y, d * 0.41f, d * 0.41f, 0.f, start, angle, true);
+    g.setColour (s.knobArc.withAlpha (0.9f));
+    g.strokePath (arc, juce::PathStrokeType (d * 0.035f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // knurled body
+    auto body = r.reduced (d * 0.14f);
+    g.setGradientFill (juce::ColourGradient (s.knobRim, body.getTopLeft(), s.knobBody, body.getBottomRight(), false));
+    g.fillEllipse (body);
+    g.setColour (s.knobBody.darker (0.6f));
+    for (int i = 0; i < 24; ++i)
+    {
+        const float a = juce::MathConstants<float>::twoPi * (float) i / 24.f + angle;
+        g.drawLine ({ c.getPointOnCircumference (body.getWidth() * 0.5f, a),
+                      c.getPointOnCircumference (body.getWidth() * 0.44f, a) }, 1.f);
+    }
+    auto cap = body.reduced (body.getWidth() * 0.12f);
+    g.setGradientFill (juce::ColourGradient (s.knobCap.brighter (0.25f), cap.getTopLeft(), s.knobCap.darker (0.3f), cap.getBottomRight(), false));
+    g.fillEllipse (cap);
+
+    // pointer
+    g.setColour (s.knobPointer);
+    g.drawLine ({ c.getPointOnCircumference (cap.getWidth() * 0.12f, angle),
+                  c.getPointOnCircumference (body.getWidth() * 0.48f, angle) }, d * 0.05f);
+}
+
+void SkinLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
+{
+    const auto& s = *current;
+    auto r = b.getLocalBounds().toFloat().reduced (1.5f);
+    g.setColour (s.buttonEdge);
+    g.fillRoundedRectangle (r, 3.f);
+    auto face = r.reduced (2.f);
+    auto col = s.buttonBody;
+    if (down) col = col.darker (0.25f); else if (over) col = col.brighter (0.08f);
+    g.setGradientFill (juce::ColourGradient (col.brighter (0.15f), face.getTopLeft(), col.darker (0.2f), face.getBottomLeft(), false));
+    g.fillRoundedRectangle (face, 2.f);
+
+    // LED window
+    const bool on = b.getToggleState();
+    auto led = face.removeFromTop (juce::jmin (8.f, face.getHeight() * 0.3f)).withSizeKeepingCentre (10.f, 5.f).translated (0.f, 3.f);
+    g.setColour (on ? s.ledOn : s.ledOff);
+    g.fillRoundedRectangle (led, 1.5f);
+    if (on) { g.setColour (s.ledOn.withAlpha (0.35f)); g.fillRoundedRectangle (led.expanded (3.f), 4.f); }
+}
+
+void SkinLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
+{
+    const auto& s = *current;
+    g.setFont (panelFont (juce::jmin (11.f, b.getHeight() * 0.32f)));
+    g.setColour (s.buttonBody.getPerceivedBrightness() > 0.5f ? juce::Colour (0xff111111) : s.legend);
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (3).withTrimmedTop (b.getHeight() / 3), juce::Justification::centred, 1);
+}
+
+void SkinLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox&)
+{
+    const auto& s = *current;
+    auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+    g.setColour (s.oledBg); g.fillRoundedRectangle (r, 3.f);
+    g.setColour (s.oledFrame); g.drawRoundedRectangle (r, 3.f, 1.f);
+    juce::Path tri; tri.addTriangle ((float) w - 14.f, h * 0.4f, (float) w - 6.f, h * 0.4f, (float) w - 10.f, h * 0.62f);
+    g.setColour (s.oledText); g.fillPath (tri);
+}
+} // namespace Photon

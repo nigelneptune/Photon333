@@ -1,0 +1,11 @@
+build/
+cmake-build-*/
+out/
+.vs/
+.idea/
+.vscode/
+*.user
+.DS_Store
+dist/
+# third-party manual: reference only, do not commit
+reference/
