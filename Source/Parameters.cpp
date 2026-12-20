@@ -104,7 +104,41 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     add (new APF (id (pid::remixX),    "Remix X", NR (0.f, 1.f), 0.f));
     add (new APF (id (pid::remixY),    "Remix Y", NR (0.f, 1.f), 0.f));
 
+    // ---- v0.1.1 -----------------------------------------------------------
+    add (new APF (id (pid::oscDrift),   "Analog Drift", NR (0.f, 1.f), 0.f));
+    add (new APF (id (pid::ampRelease), "Release", skewed (5.f, 3000.f, 200.f), 10.f, unit ("ms")));
+    add (new APC (id (pid::outBoost),   "Output Boost", juce::StringArray { "0 dB", "+6 dB", "+12 dB" }, 0));
+    add (new APB (id (pid::outLimiter), "Safety Limiter", true));
+    add (new APF (id (pid::outWidth),   "Stereo Width", NR (0.f, 100.f, 1.f), 0.f, unit ("%")));
+    add (new APC (id (pid::osMode),     "Oversampling", juce::StringArray { "Eco 2x", "HQ 4x" }, 1));
+    add (new APF (id (pid::seqHuman),   "Humanize", NR (0.f, 100.f, 1.f), 0.f, unit ("%")));
+    add (new API (id (pid::seqChain),   "Chain", 1, 8, 1));
+    add (new APC (id (pid::rndScale),   "RND Scale", rndScaleNames(), 2));
+    add (new APC (id (pid::rndRoot),    "RND Root", juce::StringArray { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 9));
+    add (new APF (id (pid::rndDensity), "RND Density", NR (0.f, 100.f, 1.f), 70.f, unit ("%")));
+
     return { p.begin(), p.end() };
+}
+
+juce::StringArray rndScaleNames()
+{
+    return { "Chromatic", "Major", "Minor", "Dorian", "Phrygian", "Min Pentatonic", "Maj Pentatonic", "Blues", "Octaves+5th" };
+}
+
+const std::vector<int>& rndScaleIntervals (int index)
+{
+    static const std::vector<std::vector<int>> s {
+        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+        { 0, 2, 4, 5, 7, 9, 11 },
+        { 0, 2, 3, 5, 7, 8, 10 },
+        { 0, 2, 3, 5, 7, 9, 10 },
+        { 0, 1, 3, 5, 7, 8, 10 },
+        { 0, 3, 5, 7, 10 },
+        { 0, 2, 4, 7, 9 },
+        { 0, 3, 5, 6, 7, 10 },
+        { 0, 7 },
+    };
+    return s[(size_t) juce::jlimit (0, (int) s.size() - 1, index)];
 }
 
 juce::String formatParamForDisplay (const juce::RangedAudioParameter& p)

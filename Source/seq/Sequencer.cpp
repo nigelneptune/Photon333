@@ -65,6 +65,41 @@ double Sequencer::stepStart (int64_t g, double stepLen, double swing) const noex
     return (double) g * stepLen + off;
 }
 
+PatternSteps Sequencer::bakeRemix (const PatternBank& bank, int pat, int length, float remixX, float remixY) const noexcept
+{
+    PatternSteps out = bank.getPattern (pat);
+    const int len = juce::jlimit (1, kMaxSteps, length);
+    const uint64_t seed = (uint64_t) remixSeed.load (std::memory_order_relaxed);
+    for (int idx0 = 0; idx0 < len; ++idx0)
+    {
+        int idx = idx0;
+        if (len > 1 && hash01 ((uint64_t) idx, seed, 1) < remixX)
+        {
+            const int cand = (idx + 1 + (int) (mix64 ((uint64_t) idx * 31 + seed) % (uint64_t) (len - 1))) % len;
+            if (! bank.get (pat, idx).tie && ! bank.get (pat, cand).tie) idx = cand;
+        }
+        Step st = bank.get (pat, idx);
+        if (hash01 ((uint64_t) idx, seed, 3) < remixY)
+        {
+            const float h = hash01 ((uint64_t) idx, seed, 4);
+            if (h < 0.4f)      st.octave = juce::jlimit (-2, 2, st.octave + (hash01 ((uint64_t) idx, seed, 5) < 0.5f ? 1 : -1));
+            else if (h < 0.7f) st.accent = ! st.accent;
+            else if (h < 0.9f) st.slide  = ! st.slide;
+            else               st.gate   = ! st.gate;
+        }
+        out[(size_t) idx0] = st;
+    }
+    return out;
+}
+
+int Sequencer::patternFor (int64_t g, const SeqSettings& s) const noexcept
+{
+    const int len   = juce::jlimit (1, kMaxSteps, s.length);
+    const int chain = juce::jlimit (1, 8, s.chain);
+    const int link  = chain > 1 && g >= 0 ? (int) ((g / len) % chain) : 0;
+    return (basePattern + link) % kNumPatterns;
+}
+
 Sequencer::Resolved Sequencer::resolve (int64_t g, const SeqSettings& s, const PatternBank& bank, int keyTr) const noexcept
 {
     Resolved r { false, {}, 0 };
@@ -74,11 +109,15 @@ Sequencer::Resolved Sequencer::resolve (int64_t g, const SeqSettings& s, const P
     int idx = (int) (g % len);
     const uint64_t seed = (uint64_t) remixSeed.load (std::memory_order_relaxed);
 
-    // Remix X: re-order (step scramble) — deterministic per remix seed.
+    // Remix X: re-order (step scramble) — deterministic per remix seed. Ties are
+    // left in place so sustained notes keep their shape.
     if (s.remix && len > 1 && hash01 ((uint64_t) idx, seed, 1) < s.remixX)
-        idx = (idx + 1 + (int) (mix64 ((uint64_t) idx * 31 + seed) % (uint64_t) (len - 1))) % len;
+    {
+        const int cand = (idx + 1 + (int) (mix64 ((uint64_t) idx * 31 + seed) % (uint64_t) (len - 1))) % len;
+        if (! bank.get (patternFor (g, s), idx).tie && ! bank.get (patternFor (g, s), cand).tie) idx = cand;
+    }
 
-    Step st = bank.get (activePattern, idx);
+    Step st = bank.get (patternFor (g, s), idx);
 
     // Remix Y: articulation / register mutation.
     if (s.remix && hash01 ((uint64_t) idx, seed, 3) < s.remixY)
@@ -95,7 +134,7 @@ Sequencer::Resolved Sequencer::resolve (int64_t g, const SeqSettings& s, const P
 
     r.play = true;
     r.st = st;
-    r.midiNote = juce::jlimit (0, 127, 36 + st.note + 12 * st.octave + s.transpose + keyTr);
+    r.midiNote = st.midiNote (s.transpose + keyTr);
     return r;
 }
 
@@ -103,9 +142,9 @@ int Sequencer::process (int n, const HostTiming& host, const SeqSettings& s,
                         const PatternBank& bank, int keyTr, SeqEvent* out) noexcept
 {
     int count = 0;
-    auto emit = [&] (int sample, SeqEvent::Type type, int note, bool acc, bool sl)
+    auto emit = [&] (int sample, SeqEvent::Type type, int note, bool acc, bool sl, float accAmt = 1.f)
     {
-        if (count < kMaxEvents) out[count++] = { juce::jlimit (0, n - 1, sample), type, note, acc, sl };
+        if (count < kMaxEvents) out[count++] = { juce::jlimit (0, n - 1, sample), type, note, acc, sl, accAmt };
         noteHeld = (type == SeqEvent::NoteOn);
     };
 
@@ -125,37 +164,48 @@ int Sequencer::process (int n, const HostTiming& host, const SeqSettings& s,
     const double ppqStart = useHost ? host.ppq : internalPpq;
     const double ppqEnd   = ppqStart + n * ppqPerSample;
 
-    if (! running)
-    {
-        running = true;
-        activePattern = s.pattern;
-    }
-    else if (std::abs (ppqStart - lastPpqEnd) > 1.0e-4)
-    {
-        if (noteHeld) emit (0, SeqEvent::NoteOff, 0, false, false);   // locate / loop jump
-    }
-
     static constexpr double rateLen[] = { 0.5, 0.25, 1.0 / 6.0, 0.125 };
     const double stepLen = rateLen[juce::jlimit (0, 3, s.rate)];
     const double swing   = juce::jlimit (50.0, 75.0, (double) s.swing);
     const int    len     = juce::jlimit (1, kMaxSteps, s.length);
+    const int    cycle   = len * juce::jlimit (1, 8, s.chain);
+    const float  human   = juce::jlimit (0.f, 1.f, s.humanize * 0.01f);
+
+    if (! running)
+    {
+        // (Re)start: lock the grid so the downbeat is step 1. With host sync the grid
+        // is the host's own bar grid (ppq 0 = bar 1), so starting anywhere lands on the
+        // musically correct step; on the internal clock we start at step 1.
+        running = true;
+        basePattern = s.pattern;
+        ppqOrigin = 0.0;
+        lastPpqEnd = ppqStart;
+    }
+    else if (std::abs (ppqStart - lastPpqEnd) > 1.0e-4)
+    {
+        // Locate / cycle-loop jump / tempo-map discontinuity: release the held note
+        // so nothing hangs, then continue sample-accurately from the new position.
+        if (noteHeld) emit (0, SeqEvent::NoteOff, 0, false, false);
+    }
 
     auto inBlock  = [&] (double t) { return t >= ppqStart && t < ppqEnd; };
-    auto toSample = [&] (double t) { return (int) ((t - ppqStart) / ppqPerSample); };
+    auto toSample = [&] (double t) { return (int) std::floor ((t - ppqStart) / ppqPerSample); };
 
-    const int64_t gFirst = std::max<int64_t> (0, (int64_t) std::floor (ppqStart / stepLen) - 1);
-    const int64_t gLast  = (int64_t) std::floor (ppqEnd / stepLen);
+    const double rel0 = ppqStart - ppqOrigin, rel1 = ppqEnd - ppqOrigin;
+    const int64_t gFirst = std::max<int64_t> (0, (int64_t) std::floor (rel0 / stepLen) - 1);
+    const int64_t gLast  = (int64_t) std::floor (rel1 / stepLen) + 1;
 
     for (int64_t g = gFirst; g <= gLast; ++g)
     {
-        const double t0 = stepStart (g, stepLen, swing);
-        const double t1 = stepStart (g + 1, stepLen, swing);
+        const double t0 = ppqOrigin + stepStart (g, stepLen, swing);
+        const double t1 = ppqOrigin + stepStart (g + 1, stepLen, swing);
 
         if (inBlock (t0))
         {
-            if (g % len == 0 && activePattern != s.pattern)
-                activePattern = s.pattern;                       // cued pattern change at the loop point
+            if (g % cycle == 0 && basePattern != s.pattern)
+                basePattern = s.pattern;                         // cued pattern change at the loop point
             uiStep.store ((int) (g % len), std::memory_order_relaxed);
+            uiPattern.store (patternFor (g, s), std::memory_order_relaxed);
         }
 
         const auto R = resolve (g, s, bank, keyTr);
@@ -167,27 +217,43 @@ int Sequencer::process (int n, const HostTiming& host, const SeqSettings& s,
 
         const auto prev = resolve (g - 1, s, bank, keyTr);
         const auto next = resolve (g + 1, s, bank, keyTr);
+        const bool continuation = R.st.tie && prev.play;          // tied: sustain, no retrigger
         const bool slideIn = prev.play && prev.st.slide;
-        const bool tieOut  = R.st.slide && next.play;
+        const bool holdOut = next.play && (R.st.slide || next.st.tie);
+
+        // humanise: deterministic per absolute step, so lookahead and replay agree
+        const double jitter = human > 0.f && g % len != 0
+                            ? (double) (hash01 ((uint64_t) g, 0x5EEDu, 11) - 0.5f) * 2.0 * human * 0.07 * stepLen
+                            : 0.0;
+        const float accAmt = 1.f - human * 0.35f * hash01 ((uint64_t) g, 0xACCEu, 12);
+
+        if (continuation)
+        {
+            if (! holdOut)
+            {
+                const double off = t0 + (t1 - t0) * 0.5;
+                if (inBlock (off)) emit (toSample (off), SeqEvent::NoteOff, R.midiNote, false, false);
+            }
+            continue;
+        }
 
         const int    N   = juce::jlimit (1, 4, R.st.ratchet);
         const double sub = (t1 - t0) / N;
 
         for (int r = 0; r < N; ++r)
         {
-            const double on = t0 + r * sub;
+            const double on = t0 + r * sub + (r == 0 ? jitter : 0.0);
             const bool last = (r == N - 1);
             if (inBlock (on))
-                emit (toSample (on), SeqEvent::NoteOn, R.midiNote, R.st.accent, r == 0 && slideIn);
+                emit (toSample (on), SeqEvent::NoteOn, R.midiNote, R.st.accent, r == 0 && slideIn, accAmt);
 
-            if (last && tieOut) continue;                        // gate held into the next (slid) step
-            const double off = on + sub * ((last && R.st.slide) ? 0.98 : 0.5);
+            if (last && holdOut) continue;                       // gate held into the next (slid/tied) step
+            const double off = t0 + r * sub + sub * ((last && R.st.slide) ? 0.98 : 0.5);
             if (inBlock (off))
                 emit (toSample (off), SeqEvent::NoteOff, R.midiNote, false, false);
         }
     }
 
-    uiPattern.store (activePattern, std::memory_order_relaxed);
     if (! useHost) internalPpq = ppqEnd;
     lastPpqEnd = ppqEnd;
     return count;

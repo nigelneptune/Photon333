@@ -1,6 +1,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "Presets.h"
+#include "seq/Syx777.h"
+#include "gui/Skins.h"
 
 using namespace Photon;
 
@@ -13,7 +15,6 @@ struct PhotonProcessor::RawParams
         jassert (p != nullptr);
         return p;
     }
-    // named pointers
     std::atomic<float> *oscACtrl, *oscAPitch, *oscAFine, *oscAShape, *oscALevel, *oscASub,
                        *accDecay, *mainDecay, *ampShape, *bass, *odType, *overdrive, *ampAccent, *volume,
                        *oscBCtrl, *oscBPitch, *oscBFine, *oscBShape, *oscBLevel, *oscBSub, *sync, *noise,
@@ -22,18 +23,23 @@ struct PhotonProcessor::RawParams
                        *fmType, *fmCv, *fmShapeB, *fmAmtB, *fenvDecay, *fenvAmt,
                        *lfoRate, *lfoShape, *lfoDest, *lfoAmt,
                        *run, *hostSync, *tempo, *rate, *length, *swing, *pattern, *trans, *keyTrans,
-                       *remixOn, *remixX, *remixY;
+                       *remixOn, *remixX, *remixY,
+                       *drift, *release, *boost, *limiter, *width, *osMode, *human, *chain;
 };
 
 PhotonProcessor::PhotonProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PHOTON333", Photon::createParameterLayout())
 {
+    for (auto& c : ccMap) c.store (-1);
+    paramList = getParameters();
     cacheParams();
     setCurrentProgram (0);
+    history.clear();
+    startTimerHz (60);
 }
 
-PhotonProcessor::~PhotonProcessor() = default;
+PhotonProcessor::~PhotonProcessor() { stopTimer(); }
 
 void PhotonProcessor::cacheParams()
 {
@@ -61,6 +67,9 @@ void PhotonProcessor::cacheParams()
     r.rate = r.get (s, pid::seqRate);       r.length = r.get (s, pid::seqLength);    r.swing = r.get (s, pid::seqSwing);
     r.pattern = r.get (s, pid::seqPattern); r.trans = r.get (s, pid::seqTrans);      r.keyTrans = r.get (s, pid::seqKeyTrans);
     r.remixOn = r.get (s, pid::remixOn);    r.remixX = r.get (s, pid::remixX);       r.remixY = r.get (s, pid::remixY);
+    r.drift = r.get (s, pid::oscDrift);     r.release = r.get (s, pid::ampRelease);  r.boost = r.get (s, pid::outBoost);
+    r.limiter = r.get (s, pid::outLimiter); r.width = r.get (s, pid::outWidth);      r.osMode = r.get (s, pid::osMode);
+    r.human = r.get (s, pid::seqHuman);     r.chain = r.get (s, pid::seqChain);
 }
 
 bool PhotonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -72,17 +81,33 @@ bool PhotonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 
 void PhotonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    oversampler = std::make_unique<juce::dsp::Oversampling<float>> (
-        1, kOsFactorLog2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
-    oversampler->initProcessing ((size_t) samplesPerBlock);
-    oversampler->reset();
-    setLatencySamples (juce::roundToInt (oversampler->getLatencyInSamples()));
+    using OS = juce::dsp::Oversampling<float>;
+    osHQ  = std::make_unique<OS> (1, 2, OS::filterHalfBandFIREquiripple, true,  true);   // 4x, max quality
+    osEco = std::make_unique<OS> (1, 1, OS::filterHalfBandFIREquiripple, false, true);   // 2x, light
+    osHQ->initProcessing ((size_t) samplesPerBlock);
+    osEco->initProcessing ((size_t) samplesPerBlock);
+    osHQ->reset(); osEco->reset();
+
+    const int latHQ  = juce::roundToInt (osHQ->getLatencyInSamples());
+    const int latEco = juce::roundToInt (osEco->getLatencyInSamples());
+    ecoDelayLen = juce::jmax (0, latHQ - latEco);
+    ecoDelay.assign ((size_t) (ecoDelayLen + 1), 0.f);
+    ecoDelayPos = 0;
+    setLatencySamples (latHQ);                       // constant in both modes
 
     mono.setSize (1, samplesPerBlock, false, true, false);
 
-    voice.prepare (sampleRate * (double) (1 << kOsFactorLog2));
+    osActive.store (raw->osMode->load() > 0.5f ? 1 : 0);
+    osFadeState = Fade::Idle; osFade = 1.f;
+    osFadeStep = 1.f / (float) juce::jmax (1.0, 0.006 * sampleRate);   // 6 ms fade
+
+    voice.prepare (sampleRate * (osActive.load() == 1 ? 4.0 : 2.0));
+    output.prepare (sampleRate, samplesPerBlock);
     sequencer.prepare (sampleRate);
     numHeld = 0; keyTranspose = 0; freePpq = 0.0;
+
+    preparedRate.store (sampleRate);
+    preparedBlock.store (samplesPerBlock);
 }
 
 void PhotonProcessor::readParams (dsp::VoiceParams& v, SeqSettings& s, int& lfoRate, int& lfoShape) const noexcept
@@ -106,10 +131,12 @@ void PhotonProcessor::readParams (dsp::VoiceParams& v, SeqSettings& s, int& lfoR
     v.ampAccent = f (r.ampAccent); v.volumeDb = f (r.volume);
     v.gateMode = i (r.ampShape) == 1; v.bassBoost = i (r.bass) == 1; v.phaseOd = i (r.odType) == 1;
     v.lfoDest = i (r.lfoDest); v.lfoAmt = f (r.lfoAmt);
+    v.drift = f (r.drift); v.releaseMs = f (r.release);
 
     s.run = f (r.run) > 0.5f; s.hostSync = f (r.hostSync) > 0.5f; s.tempo = f (r.tempo);
     s.swing = f (r.swing); s.rate = i (r.rate); s.length = i (r.length); s.pattern = i (r.pattern) - 1;
     s.transpose = i (r.trans); s.remix = f (r.remixOn) > 0.5f; s.remixX = f (r.remixX); s.remixY = f (r.remixY);
+    s.humanize = f (r.human); s.chain = i (r.chain);
     lfoRate = i (r.lfoRate); lfoShape = i (r.lfoShape);
 }
 
@@ -163,18 +190,62 @@ void PhotonProcessor::handleMidi (const juce::MidiMessage& m, bool seqOwnsVoice)
         numHeld = 0;
         voice.noteOff();
     }
+    else if (m.isController())
+    {
+        const int cc = m.getControllerNumber();
+        if (cc < 0 || cc > 127) return;
+
+        int learning = learnParam.load (std::memory_order_relaxed);
+        if (learning >= 0 && learnParam.compare_exchange_strong (learning, -1))
+        {
+            // `learning` still holds the parameter index after a successful exchange
+            for (auto& c : ccMap) { int expected = learning; c.compare_exchange_strong (expected, -1); }  // one CC per param
+            ccMap[(size_t) cc].store (learning);
+        }
+
+        const int target = ccMap[(size_t) cc].load (std::memory_order_relaxed);
+        if (target >= 0)
+        {
+            int s1, n1, s2, n2;
+            ccFifo.prepareToWrite (1, s1, n1, s2, n2);
+            if (n1 > 0)      ccQueue[(size_t) s1] = { target, (float) m.getControllerValue() / 127.f };
+            else if (n2 > 0) ccQueue[(size_t) s2] = { target, (float) m.getControllerValue() / 127.f };
+            ccFifo.finishedWrite (n1 + n2);
+        }
+    }
 }
 
 void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
-    if (n <= 0 || oversampler == nullptr) return;
+    if (n <= 0 || osHQ == nullptr || osEco == nullptr) return;
     if (n > mono.getNumSamples()) { buffer.clear(); return; }   // host broke its max-block promise
+    lastBlock.store (n, std::memory_order_relaxed);
+
+    if (panicRequest.exchange (false))
+    {
+        numHeld = 0; keyTranspose = 0;
+        voice.noteOff(); voice.reset();
+    }
+    if (seqResetRequest.exchange (false))
+    {
+        sequencer.reset(); keyTranspose = 0;
+        voice.noteOff();
+    }
 
     dsp::VoiceParams vp; SeqSettings ss; int lfoRate = 4, lfoShape = 0;
     readParams (vp, ss, lfoRate, lfoShape);
     voice.setParams (vp);
+
+    static constexpr float boostDb[] = { 0.f, 6.f, 12.f };
+    output.setTargets (boostDb[juce::jlimit (0, 2, (int) std::lround (raw->boost->load()))],
+                       raw->width->load(), raw->limiter->load() > 0.5f);
+
+    // ---- oversampling mode: fade out, switch, fade in (constant latency) -------------
+    const int wantOs = raw->osMode->load() > 0.5f ? 1 : 0;
+    if (wantOs != osActive.load (std::memory_order_relaxed) && osFadeState == Fade::Idle)
+        osFadeState = Fade::Out;
 
     // ---- host timing ----------------------------------------------------------------
     HostTiming ht;
@@ -189,17 +260,19 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const double bpm = (ss.hostSync && ht.hasHost) ? ht.bpm : (double) ss.tempo;
     liveBpm.store ((float) bpm, std::memory_order_relaxed);
 
-    // ---- sequencer events -------------------------------------------------------------
+    // ---- sequencer events (sample-accurate, from PPQ phase) ------------------------------
     const int numSeq = sequencer.process (n, ht, ss, bank, keyTranspose, seqEvents.data());
     const bool seqOwns = sequencer.isRunning();
     liveRunning.store (seqOwns, std::memory_order_relaxed);
 
-    // ---- render at 4x ------------------------------------------------------------------
+    // ---- render at the oversampled rate ------------------------------------------------------
+    auto& os = osActive.load (std::memory_order_relaxed) == 1 ? *osHQ : *osEco;
+    const int osMul = osActive.load (std::memory_order_relaxed) == 1 ? 4 : 2;
+
     mono.clear (0, 0, n);
     juce::dsp::AudioBlock<float> base (mono.getArrayOfWritePointers(), 1, (size_t) n);
-    auto up = oversampler->processSamplesUp (base);
-    float* os = up.getChannelPointer (0);
-    const int osMul = 1 << kOsFactorLog2;
+    auto up = os.processSamplesUp (base);
+    float* osData = up.getChannelPointer (0);
 
     const double ppqPerSample = bpm / 60.0 / getSampleRate();
     const double lfoBase = (ht.hasHost && ht.playing) ? ht.ppq : freePpq;
@@ -208,11 +281,10 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     int si = 0, pos = 0;
     while (pos < n)
     {
-        // apply every event due at `pos`
         while (si < numSeq && seqEvents[(size_t) si].sample <= pos)
         {
             const auto& e = seqEvents[(size_t) si++];
-            if (e.type == SeqEvent::NoteOn) voice.noteOn (e.note, e.accent, e.slide);
+            if (e.type == SeqEvent::NoteOn) voice.noteOn (e.note, e.accent, e.slide, e.accAmt);
             else                            voice.noteOff();
         }
         while (midiIt != midi.cend() && (*midiIt).samplePosition <= pos)
@@ -226,18 +298,182 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (midiIt != midi.cend())    end = juce::jmin (end, juce::jmax (pos + 1, (*midiIt).samplePosition));
 
         voice.setLfo (lfoValue (lfoBase + pos * ppqPerSample, lfoRate, lfoShape));
-        voice.render (os + (size_t) pos * (size_t) osMul, (end - pos) * osMul);
+        voice.render (osData + (size_t) pos * (size_t) osMul, (end - pos) * osMul);
         pos = end;
     }
+    while (midiIt != midi.cend()) { handleMidi ((*midiIt).getMessage(), seqOwns); ++midiIt; }
     freePpq = lfoBase + n * ppqPerSample;
 
-    oversampler->processSamplesDown (base);
+    os.processSamplesDown (base);
     liveCutoff.store (voice.getCurrentCutoffHz(), std::memory_order_relaxed);
 
-    const float* src = mono.getReadPointer (0);
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-        buffer.copyFrom (ch, 0, src, n);
+    float* m = mono.getWritePointer (0);
+
+    // Eco latency compensation (keeps the reported latency exact in both modes)
+    if (osActive.load (std::memory_order_relaxed) == 0 && ecoDelayLen > 0)
+        for (int i = 0; i < n; ++i)
+        {
+            const float in = m[i];
+            m[i] = ecoDelay[(size_t) ecoDelayPos];
+            ecoDelay[(size_t) ecoDelayPos] = in;
+            ecoDelayPos = (ecoDelayPos + 1) % ecoDelayLen;
+        }
+
+    // click-free mode switch
+    if (osFadeState != Fade::Idle || osFade < 1.f)
+    {
+        const float target = osFadeState == Fade::Out ? 0.f : 1.f;
+        for (int i = 0; i < n; ++i)
+        {
+            osFade = target > osFade ? juce::jmin (target, osFade + osFadeStep) : juce::jmax (target, osFade - osFadeStep);
+            m[i] *= osFade;
+        }
+        if (osFadeState == Fade::Out && osFade <= 0.f)
+        {
+            osActive.store (wantOs);
+            voice.prepare (getSampleRate() * (wantOs == 1 ? 4.0 : 2.0));
+            osHQ->reset(); osEco->reset();
+            std::fill (ecoDelay.begin(), ecoDelay.end(), 0.f);
+            osFadeState = Fade::In;
+        }
+        else if (osFadeState == Fade::In && osFade >= 1.f)
+        {
+            osFadeState = Fade::Idle;
+        }
+    }
+
+    // ---- output stage: boost -> width -> safety ceiling ------------------------------------
+    float* L = buffer.getWritePointer (0);
+    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    output.process (m, L, R, n);
+    for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
+        buffer.copyFrom (ch, 0, L, n);
+    liveGr.store (output.getGainReductionDb(), std::memory_order_relaxed);
     // MIDI is left untouched in `midi`: hosts that route plugin MIDI out get pass-through.
+}
+
+// ---- message-thread services ------------------------------------------------------------
+void PhotonProcessor::timerCallback()
+{
+    int s1, n1, s2, n2;
+    ccFifo.prepareToRead (ccFifo.getNumReady(), s1, n1, s2, n2);
+    auto apply = [this] (int start, int num)
+    {
+        for (int k = 0; k < num; ++k)
+        {
+            const auto [idx, value] = ccQueue[(size_t) (start + k)];
+            if (auto* p = paramList[idx])
+                p->setValueNotifyingHost (value);
+        }
+    };
+    apply (s1, n1); apply (s2, n2);
+    ccFifo.finishedRead (n1 + n2);
+}
+
+void PhotonProcessor::setSkin (int s) noexcept { skin.store (juce::jlimit (0, kNumSkins - 1, s)); }
+
+void PhotonProcessor::patternsChanged()
+{
+    updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void PhotonProcessor::initPatch()
+{
+    applyInitPatch (apvts);
+    currentProgram = -1;
+}
+
+int PhotonProcessor::paramIndex (const juce::String& id) const
+{
+    for (int i = 0; i < paramList.size(); ++i)
+        if (auto* p = dynamic_cast<juce::AudioProcessorParameterWithID*> (paramList[i]))
+            if (p->getParameterID() == id) return i;
+    return -1;
+}
+
+void PhotonProcessor::beginMidiLearn (const juce::String& id) { learnParam.store (paramIndex (id)); }
+
+juce::String PhotonProcessor::learningParamId() const
+{
+    const int i = learnParam.load();
+    if (auto* p = dynamic_cast<juce::AudioProcessorParameterWithID*> (paramList[i])) return p->getParameterID();
+    return {};
+}
+
+int PhotonProcessor::ccForParam (const juce::String& id) const
+{
+    const int idx = paramIndex (id);
+    if (idx < 0) return -1;
+    for (int cc = 0; cc < 128; ++cc)
+        if (ccMap[(size_t) cc].load() == idx) return cc;
+    return -1;
+}
+
+void PhotonProcessor::clearMidiMapping (const juce::String& id)
+{
+    const int idx = paramIndex (id);
+    for (auto& c : ccMap) { int expected = idx; c.compare_exchange_strong (expected, -1); }
+}
+
+void PhotonProcessor::clearAllMidiMappings()
+{
+    for (auto& c : ccMap) c.store (-1);
+    learnParam.store (-1);
+}
+
+int PhotonProcessor::numMidiMappings() const
+{
+    int n = 0;
+    for (auto& c : ccMap) if (c.load() >= 0) ++n;
+    return n;
+}
+
+void PhotonProcessor::restoreKeepingTransport (const juce::ValueTree& tree)
+{
+    const float run  = raw->run->load(), sync = raw->hostSync->load();
+    apvts.replaceState (tree.createCopy());
+    if (auto* p = apvts.getParameter (pid::seqRun))  p->setValueNotifyingHost (p->convertTo0to1 (run));
+    if (auto* p = apvts.getParameter (pid::seqSync)) p->setValueNotifyingHost (p->convertTo0to1 (sync));
+}
+
+void PhotonProcessor::selectAB (int slot)
+{
+    slot = juce::jlimit (0, 1, slot);
+    if (slot == abSlot) return;
+    abState[(size_t) abSlot] = apvts.copyState();
+    if (abState[(size_t) slot].isValid()) restoreKeepingTransport (abState[(size_t) slot]);
+    else                                  abState[(size_t) slot] = apvts.copyState();   // first visit: start as a copy
+    abSlot = slot;
+}
+
+void PhotonProcessor::copyAToB()
+{
+    if (abSlot == 0)
+    {
+        abState[1] = apvts.copyState();
+    }
+    else
+    {
+        const auto a = abState[0].isValid() ? abState[0] : apvts.copyState();
+        restoreKeepingTransport (a);
+        abState[1] = a.createCopy();
+    }
+}
+
+juce::String PhotonProcessor::importSysex (const juce::File& f)
+{
+    juce::MemoryBlock data;
+    if (! f.loadFileAsData (data)) return "Could not read " + f.getFileName() + ".";
+    if (data.getSize() > 4 * 1024 * 1024) return f.getFileName() + " is too large to be an FR-777 dump.";
+
+    const auto r = syx777::parse (data.getData(), data.getSize());
+    if (r.kind != syx777::DumpResult::Patterns) return r.message;
+
+    importedRaw = r.patternData;
+    importedName = f.getFileNameWithoutExtension().substring (0, 24);
+    library.setImported (importedRaw, importedName);
+    patternsChanged();
+    return r.message + " They are in the pattern browser under \"Imported\".";
 }
 
 // ---- programs -----------------------------------------------------------------------------
@@ -253,19 +489,58 @@ void PhotonProcessor::setCurrentProgram (int index)
 {
     auto& p = factoryPresets();
     if (! juce::isPositiveAndBelow (index, (int) p.size())) return;
+    snapshotPatterns();
     currentProgram = index;
     applyPreset (p[(size_t) index], apvts, bank);
+    patternsChanged();
 }
 
 // ---- state --------------------------------------------------------------------------------
 void PhotonProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
-    if (auto old = state.getChildWithName ("PATTERNS"); old.isValid()) state.removeChild (old, nullptr);
+    for (auto name : { "PATTERNS", "MIDIMAP", "AB", "IMPORTED" })
+        if (auto old = state.getChildWithName (name); old.isValid()) state.removeChild (old, nullptr);
+
     state.appendChild (bank.toValueTree(), nullptr);
+
+    juce::ValueTree map ("MIDIMAP");
+    for (int cc = 0; cc < 128; ++cc)
+    {
+        const int idx = ccMap[(size_t) cc].load();
+        if (auto* p = dynamic_cast<juce::AudioProcessorParameterWithID*> (paramList[idx]))
+        {
+            juce::ValueTree e ("MAP");
+            e.setProperty ("cc", cc, nullptr);
+            e.setProperty ("param", p->getParameterID(), nullptr);
+            map.appendChild (e, nullptr);
+        }
+    }
+    state.appendChild (map, nullptr);
+
+    juce::ValueTree ab ("AB");
+    ab.setProperty ("slot", abSlot, nullptr);
+    for (int i = 0; i < 2; ++i)
+        if (abState[(size_t) i].isValid())
+        {
+            juce::ValueTree s (i == 0 ? "A" : "B");
+            s.appendChild (abState[(size_t) i].createCopy(), nullptr);
+            ab.appendChild (s, nullptr);
+        }
+    state.appendChild (ab, nullptr);
+
+    if (importedRaw.getSize() > 0)
+    {
+        juce::ValueTree imp ("IMPORTED");
+        imp.setProperty ("name", importedName, nullptr);
+        imp.setProperty ("data", importedRaw.toBase64Encoding(), nullptr);
+        state.appendChild (imp, nullptr);
+    }
+
     state.setProperty ("skin", skin.load(), nullptr);
     state.setProperty ("program", currentProgram, nullptr);
-    state.setProperty ("version", "0.1.0", nullptr);
+    state.setProperty ("editorScale", editorScale.load(), nullptr);
+    state.setProperty ("version", Photon::kVersion, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -274,9 +549,38 @@ void PhotonProcessor::setStateInformation (const void* data, int size)
     auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
     auto tree = juce::ValueTree::fromXml (*xml);
+    const auto version = tree.getProperty ("version", "").toString();
+
     bank.fromValueTree (tree.getChildWithName ("PATTERNS"));
-    skin.store (juce::jlimit (0, 2, (int) tree.getProperty ("skin", 0)));
+    skin.store (migrateSkinIndex ((int) tree.getProperty ("skin", 0), version));
     currentProgram = (int) tree.getProperty ("program", 0);
+    editorScale.store (juce::jlimit (0.5f, 1.5f, (float) tree.getProperty ("editorScale", 0.85f)));
+
+    for (auto& c : ccMap) c.store (-1);
+    for (auto e : tree.getChildWithName ("MIDIMAP"))
+    {
+        const int cc = (int) e.getProperty ("cc", -1), idx = paramIndex (e.getProperty ("param").toString());
+        if (cc >= 0 && cc < 128 && idx >= 0) ccMap[(size_t) cc].store (idx);
+    }
+
+    auto ab = tree.getChildWithName ("AB");
+    abSlot = juce::jlimit (0, 1, (int) ab.getProperty ("slot", 0));
+    abState[0] = ab.getChildWithName ("A").getChild (0).createCopy();
+    abState[1] = ab.getChildWithName ("B").getChild (0).createCopy();
+
+    if (auto imp = tree.getChildWithName ("IMPORTED"); imp.isValid())
+    {
+        juce::MemoryBlock mb;
+        if (mb.fromBase64Encoding (imp.getProperty ("data").toString()))
+        {
+            importedRaw = mb;
+            importedName = imp.getProperty ("name").toString();
+            library.setImported (importedRaw, importedName);
+        }
+    }
+
+    for (auto name : { "PATTERNS", "MIDIMAP", "AB", "IMPORTED" })
+        if (auto c = tree.getChildWithName (name); c.isValid()) tree.removeChild (c, nullptr);
     apvts.replaceState (tree);
 }
 

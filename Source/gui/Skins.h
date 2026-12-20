@@ -16,9 +16,12 @@ struct Skin
     juce::Colour gridBg, gridLine, gridOn, gridAccent, gridSlide, gridPlayhead;
 };
 
-enum SkinId { NeptuneBlue = 0, Classic1997 = 1, Reissue2026 = 2 };
+enum SkinId { NeptuneBlue = 0, NeptuneGreen = 1, Classic1997 = 2, Reissue2026 = 3 };
+inline constexpr int kNumSkins = 4;
 const Skin& getSkin (int index);
 juce::StringArray skinNames();
+/** Maps a skin index saved by an older version onto the current ordering. */
+int migrateSkinIndex (int savedIndex, const juce::String& savedVersion);
 
 /** Eurostile-style wide face: picks the best installed match (Eurostile, Microgramma,
     Bahnschrift, ...) once, then falls back to the default sans. */

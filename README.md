@@ -1,4 +1,4 @@
-# Neptune Photon 333 (v0.1.0)
+# Neptune Photon 333 (v0.1.1)
 
 **Neptune Precision AudioWare · Planet Neptune Enterprises**
 
@@ -20,7 +20,8 @@ owner, and the names appear here only to describe compatibility of workflow.
         ▲ exp FM B>A / A>B                                 ▲ cutoff = knob + filter env (accent→shortest decay)
                                                            │  + accent capacitor (stacking) + keytrack Normal/Warp
                                                            │  + Osc B audio-rate mod + LFO
-   ──────────── whole voice runs at 4x oversampling (JUCE half-band FIR, latency reported) ────────────
+   ── voice runs at HQ 4x or Eco 2x oversampling (latency always reported as HQ; Eco is delay-compensated) ──
+   ── output: Boost 0/+6/+12 dB ─► Width (0 % = mono; mono-sum exact) ─► Safety limiter (-0.3 dBFS) ──
 ```
 
 Sequencer/MIDI: 64-step sequencer (host-synced or internal clock), or MIDI notes (mono,
@@ -32,35 +33,89 @@ sequencer runs with **Key Trans** on, incoming MIDI notes transpose the pattern
 
 | Row | Sections |
 |---|---|
-| 1 | **Oscillator A** (Control, Pitch, Fine, Shape, Level, Sub Level) · **Decay** (Accent, Main) · **Amplifier** (Shape Env/Gate, Bass, Gain Type, Overdrive, Accent, Volume) |
-| 2 | **Oscillator B** (Control, Pitch, Detune, Shape, Level, Sub Level, Sync) · **Noise** · **Filter** (Gain, Slope 3/7, Cutoff, Resonance, Res Max, Accent, HPF Cutoff) |
-| 3 | **Glide** · **Pitch Modulation** (Shape/Amount B>A, Shape/Amount A>B, Decay, Amount) · **Filter Modulation** (Type, CV Amount, Osc B Shape/Amount, Env Decay, Env Amount) · **LFO** (Rate, Shape, Dest, Amount) |
-| Strip | **Clock** (Run, Host Sync, Tempo, Swing) · **Pattern** (Rate, Length 1-64, Transpose, Key Trans) · **Information** OLED · **Remix** (X, Active, Y) · **Edit** (pages 1-64, Clear, Copy, Paste, Rotate) · **Step Editor** (Gate, Note, Octave, Accent, Slide, Prob, Ratchet) · **Pattern Select** 1-16 |
+| Header | Neptune emblem (About) · A / B / A>B comparator · factory preset menu · skin menu · MENU |
+| 1 | **Oscillator A** (Control, Pitch, Fine, Shape, Level, Sub Level) · **Decay** (Accent, Main) · **Amplifier** (Shape, Bass, Gain Type, Overdrive, Accent, Release, Volume) |
+| 2 | **Oscillator B** (Control, Pitch, Detune, Shape, Level, Sub Level, Sync) · **Noise / Drift** · **Filter** (Gain, Slope 3/7, Cutoff, Resonance, Res Max, Accent, HPF Cutoff) |
+| 3 | **Glide** · **Pitch Modulation** · **Filter Modulation** · **LFO** |
+| Strip | **Clock** (Run, Host Sync, Tempo, Swing, Humanize) · **Pattern** (Rate, Length, Chain 1-8, Transpose, Key Trans) · **Information** OLED · **Remix** (X, Active, Y) · **Edit** · **Step Editor** (Gate, Note, Octave, Accent, Slide, Tie, Prob, Ratchet) · **Pattern Select** 1-16 |
+| Tools | Undo · Redo · Nudge < > · RND + scale / root / density · Bake Remix · Browse · Import .syx · Drag MIDI |
 
-Step editor: click toggles Gate/Accent/Slide, click cycles Ratchet, drag vertically for
-Note/Octave/Probability, right-click a note to reset it. Pattern changes are cued to
-the loop point, as on hardware.
+**Step editor.**
+* Click to toggle Gate, Accent, Slide or Tie, and click to cycle Ratchet.
+* Drag vertically to set Note, Octave or Probability.
+* **Drag right across the Gate lane** to hold a note over several steps (ties). Tie is not
+  Slide: a tie sustains the same note with no new attack.
+* Every gesture is one undo step. Undo also covers RND, Bake Remix, Nudge, Clear, Paste,
+  library loads and SysEx import (64 levels, all on the message thread).
 
-**Skins** (header menu; visuals only, with no DSP or parameter-ID changes): *Neptune Blue*
-(default, brushed metallic blue), *Classic 1997* (grey/silver, red LEDs), *2026 Reissue*
-(matte black, white legends, amber OLED). The skin crossfades, and the choice is saved
-with the session. The editor is freely resizable from 50 % to 150 % with a locked aspect
-ratio, and everything is drawn as vectors, so it stays sharp at any size. The panel font
-uses Eurostile/Microgramma if installed, then Bahnschrift (Windows), then the system sans.
+**Right-click** any knob, switch or button for *MIDI Learn* or *Clear mapping*. Mappings are
+saved in the session. Right-click the panel background (or press **MENU**) for:
+* Output Boost (0 dB default / +6 / +12) and Safety Limiter;
+* Stereo Width and Eco/HQ oversampling;
+* UI Scale 75–150 % and Reset Size;
+* Skin;
+* MIDI Learn Last Touched, Clear MIDI Mappings, Panic;
+* Init Patch (Dry), Copy/Paste Pattern, Reset Sequencer;
+* Pattern Library, SysEx import, user presets, A/B, About.
+
+**Skins** change visuals only, with no DSP or parameter-ID changes:
+1. *Neptune Blue*: the default; brushed metallic blue.
+2. *Neptune Green*: brushed green with high-contrast legends and a matching OLED.
+3. *Classic 1997*: grey/silver.
+4. *2026 Reissue*: matte black with white/amber.
+
+Hover any control for its exact value and unit.
+
+## Sequencer
+
+* Sample-accurate host sync. The grid is locked to host PPQ, so loops, jumps, stop/start
+  and tempo changes re-lock cleanly; a restart lands on beat 1.
+* **Chain** plays 2–8 consecutive pattern slots in sequence.
+* **Humanize** adds up to ±7 % of a step of timing jitter and gentle accent variation. It
+  is deterministic and leaves the loop's downbeat alone.
+* **RND** writes a new line in the chosen scale and root. Density sets how many gates; the
+  slide, accent and tie amounts are set to musical defaults. Step 1 is always the root.
+* **Drag MIDI**: drag the pad onto a DAW track to drop the current pattern as a `.mid`
+  clip. Ties become long notes, slides overlap the next note slightly, and accents are
+  velocity 120 (other notes 90).
+
+## Pattern library
+
+**BROWSE** opens a read-only library with category and tag filters and ★ favourites.
+Loading a pattern copies it into the current slot, so factory content is never modified.
+* **Factory**: 32 original Neptune patterns, tagged (classic, rolling, ratchet, tie, techno …).
+* **777 Patterns**: the 256 patterns of an FR-777 pattern-bank dump, built in (banks 1–16 ×
+  16). They are decoded clean-room from SysEx; see `docs/SYSEX_777.md`.
+* **Imported**: any FR-777 pattern `.syx` you import. Song dumps are recognised, but
+  importing songs is not supported yet.
 
 ## Parameter IDs
 
-All IDs are in `Source/Parameters.h` (version hint 1) and are identical across VST3/AU.
-**Never rename one.** State = APVTS tree + `PATTERNS` child (16 × 64 packed steps) +
-`skin` + `program`.
+All IDs are in `Source/Parameters.h` and are identical across VST3/AU. **Never rename one.**
+v0.1.1 only *appended* IDs: `osc_drift amp_release out_boost out_limiter out_width os_mode
+seq_humanize seq_chain rnd_scale rnd_root rnd_density`.
 
-## Factory presets (with patterns)
+The saved state is the APVTS tree plus these children: `PATTERNS`, `MIDIMAP`, `AB` and
+`IMPORTED`, and the properties `skin`, `editorScale` and `version`. v0.1.0 sessions load
+unchanged, and their skin choice is migrated.
 
-1. Classic Squelch 3P · 2. Bubble Square Acid · 3. Seven-Pole Screamer · 4. FM Laser Bass ·
-5. Swung Ratchet Groove · 6. Phase Crunch · 7. Warp Cross-Mod · 8. Sub Rumble Techno (32 steps)
+## Factory presets
 
-Patterns are written in a small text DSL in `Source/Presets.cpp`, e.g. `"A1 A1a A2s - C2r3p70"`.
+All presets ship at 0 dB Output Boost.
+1. Dry Saw Pillar
+2. Dry Square Pillar
+3. Classic 303 Rain
+4. Squelch Walk
+5. 7-Pole Sub Anchor
+6. Acid Stab & Decay
+7. FM Laser Bass
+8. Hard Sync Screamer
+9. Liquid Slide Lead
+10. Percussive Zap
 
+The two *Pillar* presets are dry, mono (0 % width) reference tones: one held C2 note over
+16 tied steps. Patterns are written in a small text DSL in `Source/Presets.cpp`, for
+example `"A1 ~ A1a A2s - C2r3p70"` (`~` = tie, `-` = rest).
 ## Real-time safety
 
 `processBlock` makes no allocations and takes no locks. It does no I/O and no
@@ -94,10 +149,12 @@ and `auval -strict` on macOS, then uploads the plugins as workflow artefacts.
 
 Codes: manufacturer `Nptn`, plugin `Ph33`, bundle `com.planetneptune.photon333`.
 
-## Known limitations (v0.1.0)
+## Known limitations (v0.1.1)
 
-* No external audio / CV input yet. The hardware's Filter In and Audio In need a sidechain bus.
-* Song mode (chaining patterns) is not implemented; the 16 pattern slots are cued live.
-* The hard-sync edge is not BLEP-corrected; 4x oversampling covers it.
-* All [E]-graded constants in `docs/DSP_CALIBRATION.md` should be A/B-tuned against real hardware.
-* Pattern edits are not undoable.
+* There is no external audio or CV input yet; it needs a sidechain bus.
+* FR-777 **song** dumps are detected but not imported.
+* The 777 step decode is best-effort: pitch, gate, accent and slide are mapped, other bits
+  are not (`docs/SYSEX_777.md`).
+* The hard-sync edge is not BLEP-corrected; oversampling covers it.
+* The [E]-graded constants in `docs/DSP_CALIBRATION.md` still need A/B tuning against
+  real hardware.

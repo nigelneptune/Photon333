@@ -3,126 +3,126 @@
 
 namespace Photon
 {
+// One sustained C2 per bar: the note is tied across all 16 steps (no retrigger).
+static constexpr const char* kPillar = "C2 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~";
+
 const std::vector<FactoryPreset>& factoryPresets()
 {
     static const std::vector<FactoryPreset> presets
     {
-        { "01 Classic Squelch 3P",
-          { { pid::fltSlope, 0 }, { pid::fltCutoff, 380 }, { pid::fltRes, 0.82f }, { pid::fltResMax, 0.9f },
-            { pid::fenvAmt, 3.2f }, { pid::fenvDecay, 320 }, { pid::fltAccent, 0.75f }, { pid::ampAccent, 0.6f },
-            { pid::accDecay, 140 }, { pid::mainDecay, 220 }, { pid::glideTime, 60 }, { pid::seqTempo, 128 } },
-          "A1 A1a A2s E2 A1 G1a A1s A2 C2a A1 D#2s E2 A1 A1a G2s A1" },
+        // ---- 1-note showcases: dry, open, long. Width 0 %, Boost 0 dB, no drive. ----
+        { "01 Dry Saw Pillar",
+          { { pid::oscAShape, 0.0f }, { pid::oscALevel, 0.85f }, { pid::oscASub, 0.0f },
+            { pid::oscBShape, 0.0f }, { pid::oscBLevel, 0.40f }, { pid::oscBFine, 7.0f },
+            { pid::oscDrift, 0.25f },
+            { pid::fltSlope, 0 }, { pid::fltGain, 0.0f }, { pid::fltCutoff, 6500.f }, { pid::fltRes, 0.12f },
+            { pid::fltResMax, 0.85f }, { pid::fltAccent, 0.2f }, { pid::hpfCutoff, 10.f },
+            { pid::fenvAmt, 0.5f }, { pid::fenvDecay, 1800.f },
+            { pid::accDecay, 800.f }, { pid::mainDecay, 3000.f }, { pid::ampRelease, 1400.f },
+            { pid::overdrive, 0.0f }, { pid::bassBoost, 1 }, { pid::glideTime, 60.f }, { pid::volume, -8.f },
+            { pid::outBoost, 0 }, { pid::outWidth, 0.f }, { pid::outLimiter, 1 },
+            { pid::seqTempo, 120.f }, { pid::seqLength, 16 } },
+          kPillar },
 
-        { "02 Bubble Square Acid",
-          { { pid::oscAShape, 1.0f }, { pid::fltCutoff, 520 }, { pid::fltRes, 0.7f }, { pid::fenvAmt, 2.6f },
-            { pid::fenvDecay, 180 }, { pid::fltAccent, 0.6f }, { pid::seqSwing, 57 }, { pid::bassBoost, 1 },
-            { pid::seqTempo, 124 } },
-          "C2 C2 C3a C2s D#2 C2 G1a C2 C2s C3 A#1 C2a F2s G2 C2 C2a" },
+        { "02 Dry Square Pillar",
+          { { pid::oscAShape, 1.0f }, { pid::oscALevel, 0.80f }, { pid::oscASub, 0.45f },
+            { pid::oscBLevel, 0.0f }, { pid::oscDrift, 0.20f },
+            { pid::fltSlope, 0 }, { pid::fltGain, 0.0f }, { pid::fltCutoff, 1600.f }, { pid::fltRes, 0.08f },
+            { pid::fltResMax, 0.85f }, { pid::fltAccent, 0.2f }, { pid::hpfCutoff, 10.f },
+            { pid::fenvAmt, 1.2f }, { pid::fenvDecay, 2500.f },
+            { pid::accDecay, 900.f }, { pid::mainDecay, 3000.f }, { pid::ampRelease, 1100.f },
+            { pid::overdrive, 0.0f }, { pid::bassBoost, 1 }, { pid::glideTime, 60.f }, { pid::volume, -8.f },
+            { pid::outBoost, 0 }, { pid::outWidth, 0.f }, { pid::outLimiter, 1 },
+            { pid::seqTempo, 120.f }, { pid::seqLength, 16 } },
+          kPillar },
 
-        { "03 Seven-Pole Screamer",
-          { { pid::fltSlope, 1 }, { pid::fltCutoff, 900 }, { pid::fltRes, 0.97f }, { pid::fltResMax, 1.0f },
-            { pid::fltGain, 6 }, { pid::fenvAmt, 2.0f }, { pid::fenvDecay, 600 }, { pid::overdrive, 0.45f },
-            { pid::oscAShape, 0.2f }, { pid::mainDecay, 900 }, { pid::glideTime, 120 }, { pid::volume, -10 },
-            { pid::seqTempo, 138 } },
-          "E3as G3s A3 - E3a D3s E3 B2 E3as G3 A3s C4a B3s A3 G3 E3" },
+        // ---- grooves -------------------------------------------------------------------
+        { "03 Classic 303 Rain",
+          { { pid::fltSlope, 0 }, { pid::fltCutoff, 420.f }, { pid::fltRes, 0.80f }, { pid::fltResMax, 0.90f },
+            { pid::fenvAmt, 3.0f }, { pid::fenvDecay, 300.f }, { pid::fltAccent, 0.75f }, { pid::ampAccent, 0.6f },
+            { pid::accDecay, 150.f }, { pid::mainDecay, 240.f }, { pid::glideTime, 70.f }, { pid::seqTempo, 126.f } },
+          "A1 A1a A2s E2 A1 G1a A1s A2 C2a A1 D#2s E2 A1 ~ G2as A1" },
 
-        { "04 FM Laser Bass",
-          { { pid::oscBLevel, 0.6f }, { pid::oscBPitch, 7 }, { pid::hardSync, 1 }, { pid::pmAmtBA, 0.45f },
-            { pid::pmShapeBA, 0.0f }, { pid::pmEnvAmt, 36 }, { pid::pmDecay, 45 }, { pid::fltCutoff, 1400 },
-            { pid::fltRes, 0.5f }, { pid::fenvAmt, 2.0f }, { pid::fenvDecay, 150 }, { pid::mainDecay, 120 },
-            { pid::accDecay, 60 }, { pid::seqTempo, 130 } },
-          "C2a - C2 C3 - C2a A#1 - C2a - D#2 C2 - G1a C2 r2 C2" },
+        { "04 Squelch Walk",
+          { { pid::fltCutoff, 360.f }, { pid::fltRes, 0.85f }, { pid::fltResMax, 0.92f }, { pid::fenvAmt, 3.4f },
+            { pid::fenvDecay, 220.f }, { pid::fltAccent, 0.8f }, { pid::seqSwing, 56.f }, { pid::overdrive, 0.2f },
+            { pid::accDecay, 120.f }, { pid::mainDecay, 200.f }, { pid::seqTempo, 128.f } },
+          "C2 C2a C3 C2 D#2s F2 C2a C2 G2s G#2 C2 C3a C2 A#1s C2 C2a" },
 
-        { "05 Swung Ratchet Groove",
-          { { pid::fltCutoff, 450 }, { pid::fltRes, 0.75f }, { pid::fenvAmt, 2.8f }, { pid::fenvDecay, 260 },
-            { pid::seqSwing, 66 }, { pid::fltAccent, 0.7f }, { pid::hpfCutoff, 40 }, { pid::seqTempo, 122 } },
-          "F1a F1 F2s F1 r2 G#1 F1a p70 C2s F1 F1 r3 D#2a F1 F2 p60 F1s G1 F1a r2 C2 p80" },
+        { "05 7-Pole Sub Anchor",
+          { { pid::fltSlope, 1 }, { pid::fltCutoff, 220.f }, { pid::fltRes, 0.40f }, { pid::oscASub, 0.65f },
+            { pid::oscAShape, 0.3f }, { pid::fenvAmt, 1.6f }, { pid::fenvDecay, 400.f }, { pid::mainDecay, 600.f },
+            { pid::accDecay, 200.f }, { pid::bassBoost, 1 }, { pid::ampRelease, 80.f }, { pid::seqTempo, 124.f } },
+          "E1a ~ - E1 - - E1s G1 E1a ~ - D1 - E1 ~ -" },
 
-        { "06 Phase Crunch",
-          { { pid::odType, 1 }, { pid::overdrive, 0.65f }, { pid::bassBoost, 1 }, { pid::oscAShape, 0.5f },
-            { pid::oscASub, 0.4f }, { pid::fltCutoff, 600 }, { pid::fltRes, 0.8f }, { pid::fenvAmt, 2.4f },
-            { pid::volume, -12 }, { pid::seqTempo, 132 } },
-          "D2a D2 D3s D2 F2a D2 D2s C3 D2a A#1 D2 D3as C3s A2 F2a D2" },
+        { "06 Acid Stab & Decay",
+          { { pid::fltCutoff, 650.f }, { pid::fltRes, 0.78f }, { pid::fenvAmt, 2.8f }, { pid::fenvDecay, 140.f },
+            { pid::accDecay, 900.f }, { pid::mainDecay, 60.f }, { pid::ampAccent, 0.7f }, { pid::ampRelease, 300.f },
+            { pid::fltAccent, 0.7f }, { pid::seqTempo, 127.f } },
+          "D2a ~ ~ - D2 D2 - D3 D2a ~ - D2 F2 - D2 C2" },
 
-        { "07 Warp Cross-Mod",
-          { { pid::fmType, 2 }, { pid::fmCvAmt, 0.7f }, { pid::oscBLevel, 0.35f }, { pid::oscBPitch, -5 },
-            { pid::fmAmtB, 0.35f }, { pid::fmShapeB, 1.0f }, { pid::pmAmtAB, 0.25f }, { pid::fltCutoff, 700 },
-            { pid::fltRes, 0.72f }, { pid::lfoAmt, 0.35f }, { pid::lfoRate, 2 }, { pid::seqTempo, 126 } },
-          "G1 G2a G1 A#1s C2 G1 G2as F2 G1 D2a G1s A#1 G1 G2a F2s D2" },
+        { "07 FM Laser Bass",
+          { { pid::oscBLevel, 0.5f }, { pid::oscBPitch, 7.f }, { pid::pmAmtBA, 0.5f }, { pid::pmShapeBA, 0.0f },
+            { pid::pmEnvAmt, 36.f }, { pid::pmDecay, 45.f }, { pid::fltCutoff, 1400.f }, { pid::fltRes, 0.5f },
+            { pid::fenvAmt, 2.0f }, { pid::fenvDecay, 150.f }, { pid::mainDecay, 120.f }, { pid::accDecay, 60.f },
+            { pid::overdrive, 0.15f }, { pid::seqTempo, 130.f } },
+          "C2a - C2 C3 - C2a A#1 - C2a - D#2 C2 - G1a C2 C2r2" },
 
-        { "08 Sub Rumble Techno",
-          { { pid::fltSlope, 1 }, { pid::oscASub, 0.7f }, { pid::oscBSub, 0.3f }, { pid::oscBLevel, 0.4f },
-            { pid::oscBFine, 9 }, { pid::fltCutoff, 260 }, { pid::fltRes, 0.45f }, { pid::fenvAmt, 1.8f },
-            { pid::ampShape, 1 }, { pid::seqLength, 32 }, { pid::seqTempo, 134 } },
-          "A0a - A0 - A0a - A0s A1 A0a - A0 - C1a - A0 G0 "
-          "A0a - A0 - A0a - A0s A1 A0a - E1 - G1as F1 E1 C1" },
+        { "08 Hard Sync Screamer",
+          { { pid::hardSync, 1 }, { pid::oscALevel, 0.3f }, { pid::oscBLevel, 0.8f }, { pid::oscBPitch, 12.f },
+            { pid::pmEnvAmt, 24.f }, { pid::pmDecay, 300.f }, { pid::fltCutoff, 1800.f }, { pid::fltRes, 0.55f },
+            { pid::fltGain, 4.f }, { pid::overdrive, 0.4f }, { pid::volume, -12.f }, { pid::mainDecay, 400.f },
+            { pid::glideTime, 90.f }, { pid::seqTempo, 132.f } },
+          "A2a C3s D3 E3 - A2 G3as E3 D3 C3a ~ A2 - E3s G3 A3a" },
+
+        { "09 Liquid Slide Lead",
+          { { pid::glideTime, 180.f }, { pid::fltCutoff, 900.f }, { pid::fltRes, 0.70f }, { pid::fenvAmt, 1.8f },
+            { pid::fenvDecay, 500.f }, { pid::mainDecay, 900.f }, { pid::oscAShape, 0.15f }, { pid::oscBLevel, 0.3f },
+            { pid::oscBFine, 8.f }, { pid::oscDrift, 0.15f }, { pid::outWidth, 20.f }, { pid::ampRelease, 250.f },
+            { pid::seqTempo, 122.f } },
+          "E2s G2s A2 ~ C3s B2s A2 - E2s G2s A2 ~ D3as C3s B2 G2" },
+
+        { "10 Percussive Zap",
+          { { pid::pmEnvAmt, 48.f }, { pid::pmDecay, 18.f }, { pid::oscBLevel, 0.7f }, { pid::pmAmtBA, 0.2f },
+            { pid::fltCutoff, 2500.f }, { pid::fltRes, 0.4f }, { pid::fenvAmt, 2.0f }, { pid::fenvDecay, 60.f },
+            { pid::mainDecay, 40.f }, { pid::accDecay, 30.f }, { pid::ampAccent, 0.8f }, { pid::seqTempo, 128.f } },
+          "C2a - C2 - C2a C2 - C2 C2a - C2r3 - C2a - C3 C2" },
     };
     return presets;
 }
 
-int parsePattern (const juce::String& text, PatternBank& bank, int pat)
+static void resetAllToDefaults (juce::AudioProcessorValueTreeState& apvts)
 {
-    bank.clearPattern (pat);
-    auto tokens = juce::StringArray::fromTokens (text, " ", "");
-    tokens.removeEmptyStrings();
-
-    static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    int i = 0;
-    for (auto tok : tokens)
-    {
-        if (i >= kMaxSteps) break;
-        Step st;
-        if (tok == "-") { st.gate = false; bank.set (pat, i++, st); continue; }
-
-        int noteLen = (tok.length() > 1 && tok[1] == '#') ? 2 : 1;
-        auto name = tok.substring (0, noteLen).toUpperCase();
-        for (int n = 0; n < 12; ++n) if (name == names[n]) st.note = n;
-        st.octave = juce::jlimit (-2, 2, tok.substring (noteLen, noteLen + 1).getIntValue() - 2);
-
-        auto flags = tok.substring (noteLen + 1);
-        for (int c = 0; c < flags.length(); ++c)
-        {
-            const auto ch = flags[c];
-            if (ch == 'a') st.accent = true;
-            else if (ch == 's') st.slide = true;
-            else if (ch == 'r') st.ratchet = juce::jlimit (1, 4, flags.substring (c + 1, c + 2).getIntValue());
-            else if (ch == 'p') { st.prob = juce::jlimit (0, 100, flags.substring (c + 1).getIntValue()); break; }
-        }
-        bank.set (pat, i++, st);
-    }
-    return i;
+    for (auto* p : apvts.processor.getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+            if (rp->getParameterID() != pid::seqRun && rp->getParameterID() != pid::seqSync
+                && rp->getParameterID() != pid::osMode)               // CPU choice is the user's, not the patch's
+                rp->setValueNotifyingHost (rp->getDefaultValue());
 }
 
 void applyPreset (const FactoryPreset& preset, juce::AudioProcessorValueTreeState& apvts, PatternBank& bank)
 {
-    for (auto* p : apvts.processor.getParameters())
-        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            if (rp->getParameterID() != pid::seqRun && rp->getParameterID() != pid::seqSync)
-                rp->setValueNotifyingHost (rp->getDefaultValue());
+    resetAllToDefaults (apvts);
 
     for (auto& [id, value] : preset.params)
         if (auto* rp = apvts.getParameter (id))
             rp->setValueNotifyingHost (rp->convertTo0to1 (value));
 
-    // The DSL tokens "r2" / "p70" are written as separate words in a few presets
-    // for readability; fold them onto the previous note before parsing.
-    juce::String text (preset.pattern);
-    auto words = juce::StringArray::fromTokens (text, " ", "");
-    words.removeEmptyStrings();
-    juce::StringArray merged;
-    for (auto& w : words)
-    {
-        if ((w.startsWith ("r") || w.startsWith ("p")) && merged.size() > 0 && merged[merged.size() - 1] != "-")
-            merged.set (merged.size() - 1, merged[merged.size() - 1] + w);
-        else
-            merged.add (w);
-    }
+    PatternSteps steps;
+    const int n = parsePatternText (preset.pattern, steps);
+    bank.setPattern (0, steps);
 
-    const int steps = parsePattern (merged.joinIntoString (" "), bank, 0);
+    const bool explicitLength = std::any_of (preset.params.begin(), preset.params.end(),
+                                             [] (auto& kv) { return juce::String (kv.first) == pid::seqLength; });
     if (auto* len = apvts.getParameter (pid::seqLength))
-        if (! std::any_of (preset.params.begin(), preset.params.end(), [] (auto& kv) { return juce::String (kv.first) == pid::seqLength; }))
-            len->setValueNotifyingHost (len->convertTo0to1 ((float) juce::jlimit (1, kMaxSteps, steps)));
+        if (! explicitLength)
+            len->setValueNotifyingHost (len->convertTo0to1 ((float) juce::jlimit (1, kMaxSteps, n)));
     if (auto* pat = apvts.getParameter (pid::seqPattern))
         pat->setValueNotifyingHost (pat->convertTo0to1 (1.f));
 }
-} // namespace Photon
+
+void applyInitPatch (juce::AudioProcessorValueTreeState& apvts)
+{
+    resetAllToDefaults (apvts);
+}
+}

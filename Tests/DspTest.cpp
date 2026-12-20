@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "dsp/Voice.h"
+#include "seq/Syx777.h"
 #include <cstdio>
 #include <vector>
 
@@ -62,6 +63,29 @@ int main()
         VoiceParams low = base;
         low.cutoffHz = 30.f; low.res = 1.f; low.resMax = 1.f; low.slope = 0; low.phaseOd = true; low.overdrive = 1.f;
         ok &= run (sr, "3-pole floor self-osc", low, pk, rms);
+
+        VoiceParams rich = base;     // v0.1.1: drift + long release
+        rich.drift = 1.f; rich.releaseMs = 3000.f; rich.oscBLevel = 1.f;
+        ok &= run (sr, "full drift + 3 s release", rich, pk, rms);
+    }
+
+    // ---- FR-777 built-in bank (decoded from the legacy SysEx dump) ----------------
+    {
+        using namespace Photon::syx777;
+        const uint8_t* bank = builtInBank();
+        int withNotes = 0;
+        for (int p = 0; p < kBuiltInPatterns; ++p) withNotes += hasNotes (bank + p * kPatternBytes) ? 1 : 0;
+        const auto s0 = decodeStep (bank, 0);
+        const bool bankOk = withNotes == 256 && s0.pitch == 26 && s0.gate && s0.accent;
+        std::printf ("777 bank: %d/256 patterns with notes, P1 S1 pitch %d gate %d accent %d  %s\n",
+                     withNotes, s0.pitch, (int) s0.gate, (int) s0.accent, bankOk ? "OK" : "FAIL");
+        ok &= bankOk;
+
+        // a malformed file must fail gracefully, never crash
+        const uint8_t junk[] = { 0xF0, 0x07, 0x00, 0x77, 0x00, 0x10, 0xF7 };
+        const auto r = parse (junk, sizeof (junk));
+        std::printf ("malformed syx -> kind %d: %s\n", (int) r.kind, r.message.toRawUTF8());
+        ok &= r.kind == DumpResult::Invalid;
     }
     std::printf (ok ? "\nALL DSP CHECKS PASSED\n" : "\nDSP CHECKS FAILED\n");
     return ok ? 0 : 1;

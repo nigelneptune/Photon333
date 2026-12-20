@@ -4,9 +4,9 @@ namespace Photon
 {
 using juce::Colour;
 
-static std::array<Skin, 3> makeSkins()
+static std::array<Skin, kNumSkins> makeSkins()
 {
-    std::array<Skin, 3> s;
+    std::array<Skin, kNumSkins> s;
 
     // 1. Neptune Blue — brushed metallic blue, SynchroComp 5000 family look.
     auto& b = s[0];
@@ -22,8 +22,22 @@ static std::array<Skin, 3> makeSkins()
     b.gridBg = Colour (0xff0f2443); b.gridLine = Colour (0xff2c4f7c); b.gridOn = Colour (0xff7fe6ff);
     b.gridAccent = Colour (0xffffc04d); b.gridSlide = Colour (0xff9d8cff); b.gridPlayhead = Colour (0x55ffffff);
 
-    // 2. Classic 1997 — industrial grey/silver, high-contrast red LEDs.
-    auto& c = s[1];
+    // 2. Neptune Green — brushed metallic green chassis, high-contrast legends, mint OLED.
+    auto& n = s[1];
+    n.name = "Neptune Green";
+    n.panelTop = Colour (0xff2f7a55); n.panelBottom = Colour (0xff17432d); n.brushStreak = Colour (0x16ffffff); n.brushed = true;
+    n.legend = Colour (0xfff2fff6); n.legendDim = Colour (0xffb5dcc4);
+    n.sectionBar = Colour (0xffe1f3e7); n.sectionText = Colour (0xff0f2e1d);
+    n.knobBody = Colour (0xff17201b); n.knobRim = Colour (0xff93bca4); n.knobCap = Colour (0xff2c3a32);
+    n.knobPointer = Colour (0xffffffff); n.knobArc = Colour (0xff7dffb2);
+    n.buttonBody = Colour (0xffcfdcd3); n.buttonEdge = Colour (0xff0b2116);
+    n.ledOn = Colour (0xff6dffa8); n.ledOff = Colour (0xff1d3a29);
+    n.oledBg = Colour (0xff020a05); n.oledText = Colour (0xff8affbf); n.oledDim = Colour (0xff1f5c3a); n.oledFrame = Colour (0xff0b2416);
+    n.gridBg = Colour (0xff10301f); n.gridLine = Colour (0xff2f6247); n.gridOn = Colour (0xff8affbf);
+    n.gridAccent = Colour (0xffffd166); n.gridSlide = Colour (0xff9ad7ff); n.gridPlayhead = Colour (0x55ffffff);
+
+    // 3. Classic 1997 — industrial grey/silver, high-contrast red LEDs.
+    auto& c = s[2];
     c.name = "Classic 1997";
     c.panelTop = Colour (0xffb9bcbf); c.panelBottom = Colour (0xff8d9094); c.brushStreak = Colour (0x10ffffff); c.brushed = true;
     c.legend = Colour (0xff111111); c.legendDim = Colour (0xff3b3d40);
@@ -36,8 +50,8 @@ static std::array<Skin, 3> makeSkins()
     c.gridBg = Colour (0xff2b2c2e); c.gridLine = Colour (0xff4b4d50); c.gridOn = Colour (0xffe9e9e9);
     c.gridAccent = Colour (0xffff3a1c); c.gridSlide = Colour (0xffffb000); c.gridPlayhead = Colour (0x44ff2a12);
 
-    // 3. 2026 Reissue — dark matte chassis, white legends, amber OLED framing.
-    auto& r = s[2];
+    // 4. 2026 Reissue — dark matte chassis, white legends, amber OLED framing.
+    auto& r = s[3];
     r.name = "2026 Reissue";
     r.panelTop = Colour (0xff2a2b2e); r.panelBottom = Colour (0xff1c1d1f); r.brushStreak = Colour (0x00000000); r.brushed = false;
     r.legend = Colour (0xfff4f4f4); r.legendDim = Colour (0xffb5b5b5);
@@ -55,10 +69,18 @@ static std::array<Skin, 3> makeSkins()
 const Skin& getSkin (int index)
 {
     static const auto skins = makeSkins();
-    return skins[(size_t) juce::jlimit (0, 2, index)];
+    return skins[(size_t) juce::jlimit (0, kNumSkins - 1, index)];
 }
 
-juce::StringArray skinNames() { return { "Neptune Blue", "Classic 1997", "2026 Reissue" }; }
+juce::StringArray skinNames() { return { "Neptune Blue", "Neptune Green", "Classic 1997", "2026 Reissue" }; }
+
+int migrateSkinIndex (int savedIndex, const juce::String& savedVersion)
+{
+    // v0.1.0 order was Blue(0), Classic(1), Reissue(2); Green was inserted at 1 in v0.1.1.
+    if (savedVersion.isEmpty() || savedVersion == "0.1.0")
+        return savedIndex == 1 ? Classic1997 : savedIndex == 2 ? Reissue2026 : NeptuneBlue;
+    return juce::jlimit (0, kNumSkins - 1, savedIndex);
+}
 
 juce::Font panelFont (float height, bool bold)
 {
@@ -85,6 +107,15 @@ void SkinLookAndFeel::setSkin (const Skin& s)
     setColour (juce::PopupMenu::highlightedBackgroundColourId, s.oledDim);
     setColour (juce::Label::textColourId, s.legend);
     setColour (juce::TextButton::textColourOffId, s.legend);
+    setColour (juce::TooltipWindow::backgroundColourId, s.oledBg);
+    setColour (juce::TooltipWindow::textColourId, s.oledText);
+    setColour (juce::TooltipWindow::outlineColourId, s.oledFrame);
+    setColour (juce::Slider::backgroundColourId, s.oledBg);
+    setColour (juce::Slider::trackColourId, s.knobArc.withAlpha (0.55f));
+    setColour (juce::Slider::textBoxTextColourId, s.oledText);
+    setColour (juce::Slider::textBoxOutlineColourId, s.oledFrame);
+    setColour (juce::AlertWindow::backgroundColourId, s.panelBottom);
+    setColour (juce::AlertWindow::textColourId, s.legend);
 }
 
 void SkinLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,

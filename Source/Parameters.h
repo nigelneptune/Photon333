@@ -81,12 +81,30 @@ namespace pid
     inline constexpr const char* remixOn    = "remix_active";
     inline constexpr const char* remixX     = "remix_x";
     inline constexpr const char* remixY     = "remix_y";
+
+    // --- v0.1.1 additions (append-only) -------------------------------------
+    inline constexpr const char* oscDrift   = "osc_drift";    // slow analog pitch wander
+    inline constexpr const char* ampRelease = "amp_release";  // ms, VCA release after gate-off
+    inline constexpr const char* outBoost   = "out_boost";    // 0 dB / +6 dB / +12 dB
+    inline constexpr const char* outLimiter = "out_limiter";  // safety ceiling on/off
+    inline constexpr const char* outWidth   = "out_width";    // % Haas-safe micro width (mono-sum exact)
+    inline constexpr const char* osMode     = "os_mode";      // Eco 2x / HQ 4x
+    inline constexpr const char* seqHuman   = "seq_humanize"; // % timing/accent humanisation
+    inline constexpr const char* seqChain   = "seq_chain";    // 1..8 consecutive patterns
+    inline constexpr const char* rndScale   = "rnd_scale";
+    inline constexpr const char* rndRoot    = "rnd_root";
+    inline constexpr const char* rndDensity = "rnd_density";
 }
 
 namespace Photon
 {
     inline constexpr int kNumPatterns = 16;
     inline constexpr int kMaxSteps    = 64;
+    inline constexpr const char* kVersion = "0.1.1";
+
+    /** Scales offered by RND (index = rnd_scale value). Semitone masks. */
+    juce::StringArray rndScaleNames();
+    const std::vector<int>& rndScaleIntervals (int index);
 
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 

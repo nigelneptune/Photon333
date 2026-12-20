@@ -17,6 +17,7 @@ struct Step
     bool gate    = true;   // false = rest
     int  prob    = 100;    // 0..100 %
     int  ratchet = 1;      // 1..4
+    bool tie     = false;  // v0.1.1: sustain the previous note through this step (no retrigger)
 
     uint32_t pack() const noexcept
     {
@@ -26,7 +27,8 @@ struct Step
              | (uint32_t) (slide ? 1 : 0) << 8
              | (uint32_t) (gate ? 1 : 0) << 9
              | (uint32_t) (prob & 127) << 10
-             | (uint32_t) ((ratchet - 1) & 3) << 17;
+             | (uint32_t) ((ratchet - 1) & 3) << 17
+             | (uint32_t) (tie ? 1 : 0) << 19;
     }
     static Step unpack (uint32_t v) noexcept
     {
@@ -38,9 +40,13 @@ struct Step
         s.gate    = (v >> 9) & 1;
         s.prob    = juce::jlimit (0, 100, (int) ((v >> 10) & 127));
         s.ratchet = (int) ((v >> 17) & 3) + 1;
+        s.tie     = (v >> 19) & 1;
         return s;
     }
+    int midiNote (int transpose = 0) const noexcept { return juce::jlimit (0, 127, 36 + note + 12 * octave + transpose); }
 };
+
+using PatternSteps = std::array<Step, kMaxSteps>;
 
 /** 16 patterns x 64 steps, written by UI/state code, read by the audio thread. */
 struct PatternBank
@@ -57,6 +63,32 @@ struct PatternBank
     }
     void clearAll() noexcept { for (int p = 0; p < kNumPatterns; ++p) clearPattern (p); }
 
+    PatternSteps getPattern (int pat) const noexcept
+    {
+        PatternSteps s; for (int i = 0; i < kMaxSteps; ++i) s[(size_t) i] = get (pat, i); return s;
+    }
+    void setPattern (int pat, const PatternSteps& s) noexcept
+    {
+        for (int i = 0; i < kMaxSteps; ++i) set (pat, i, s[(size_t) i]);
+    }
+
+    /** Raw snapshot of the whole bank (for undo/redo, message thread). */
+    using Snapshot = std::array<uint32_t, (size_t) (kNumPatterns * kMaxSteps)>;
+    Snapshot snapshot() const noexcept
+    {
+        Snapshot s {};
+        for (int p = 0; p < kNumPatterns; ++p)
+            for (int i = 0; i < kMaxSteps; ++i)
+                s[(size_t) (p * kMaxSteps + i)] = steps[(size_t) p][(size_t) i].load (std::memory_order_relaxed);
+        return s;
+    }
+    void restore (const Snapshot& s) noexcept
+    {
+        for (int p = 0; p < kNumPatterns; ++p)
+            for (int i = 0; i < kMaxSteps; ++i)
+                steps[(size_t) p][(size_t) i].store (s[(size_t) (p * kMaxSteps + i)], std::memory_order_relaxed);
+    }
+
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree&);
 };
@@ -68,13 +100,14 @@ struct SeqEvent
     Type    type   = NoteOff;
     int     note   = 0;
     bool    accent = false, slide = false;
+    float   accAmt = 1.f;
 };
 
 struct SeqSettings
 {
     bool  run = false, hostSync = true;
-    float tempo = 125.f, swing = 50.f, remixX = 0.f, remixY = 0.f;
-    int   rate = 1, length = 16, pattern = 0, transpose = 0;
+    float tempo = 125.f, swing = 50.f, remixX = 0.f, remixY = 0.f, humanize = 0.f;
+    int   rate = 1, length = 16, pattern = 0, transpose = 0, chain = 1;
     bool  remix = false;
 };
 
@@ -99,18 +132,22 @@ public:
     bool isRunning() const noexcept { return running; }
     double getPpq() const noexcept  { return lastPpqEnd; }
 
+    /** The current X/Y remix of `pattern`, rendered as plain steps (message thread:
+        used by "Bake Remix" so the variation can be kept and undone). */
+    PatternSteps bakeRemix (const PatternBank&, int pattern, int length, float remixX, float remixY) const noexcept;
+
     std::atomic<int> uiStep { -1 };       // playing step index for the UI
-    std::atomic<int> uiPattern { 0 };     // active (not cued) pattern
+    std::atomic<int> uiPattern { 0 };     // pattern currently sounding (chain-aware)
     std::atomic<int> remixSeed { 1 };
 
 private:
     struct Resolved { bool play; Step st; int midiNote; };
     Resolved resolve (int64_t g, const SeqSettings& s, const PatternBank& bank, int keyTr) const noexcept;
     double stepStart (int64_t g, double stepLen, double swing) const noexcept;
+    int patternFor (int64_t g, const SeqSettings& s) const noexcept;
 
-    double sr = 44100.0, internalPpq = 0.0, lastPpqEnd = -1.0;
+    double sr = 44100.0, internalPpq = 0.0, lastPpqEnd = -1.0, ppqOrigin = 0.0;
     bool   running = false, noteHeld = false;
-    int    activePattern = 0;
-    int64_t lastPatternCheckStep = -1;
+    int    basePattern = 0;
 };
 } // namespace Photon

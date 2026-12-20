@@ -1,0 +1,86 @@
+#pragma once
+#include "DspCore.h"
+#include <vector>
+
+namespace Photon::dsp
+{
+/** Base-rate output stage: Output Boost -> Haas-safe micro width -> safety ceiling.
+    All buffers are allocated in prepare(); process() is allocation- and lock-free.
+
+    Width is mid/side: L = m + s, R = m - s, with s a short-delayed, high-passed copy
+    of the mono signal. L + R == 2m exactly, so the mono fold-down is untouched and
+    the bass stays centred. Width 0 % is bit-identical dual-mono. */
+class OutputStage
+{
+public:
+    void prepare (double sampleRate, int /*maxBlock*/)
+    {
+        fs = (float) sampleRate;
+        delay.assign (4096, 0.f);
+        widx = 0;
+        delaySamples = std::clamp ((int) std::lround (0.0009 * sampleRate), 1, 4000);   // 0.9 ms
+        sideHpLp.reset(); sideHpLp.setCutoff (220.f, fs);
+        relCoef = std::exp (-1.f / (0.120f * fs));                                     // 120 ms release
+        boost.setLength ((int) (0.05f * fs)); width.setLength ((int) (0.05f * fs));
+        boost.snap (boost.target > 0.f ? boost.target : 1.f); width.snap (width.target);
+        gr = 1.f;
+    }
+
+    void setTargets (float boostDb, float widthPct, bool limiter) noexcept
+    {
+        boost.set (dbToGain (boostDb));
+        width.set (std::clamp (widthPct, 0.f, 100.f) * 0.01f * 0.35f);   // 100 % = gentle, not phasey
+        limiterOn = limiter;
+    }
+
+    /** mono -> L/R (R may be nullptr for a mono bus). */
+    void process (const float* mono, float* L, float* R, int n) noexcept
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const float m = mono[i] * boost.next();
+
+            delay[(size_t) widx] = m;
+            int ridx = widx - delaySamples; if (ridx < 0) ridx += (int) delay.size();
+            widx = (widx + 1) % (int) delay.size();
+            const float d = delay[(size_t) ridx];
+            const float hp = d - sideHpLp.process (d);                   // keep lows mono
+            const float s = hp * width.next();
+
+            float l = m + s, r = m - s;
+
+            if (limiterOn)
+            {
+                const float peak = std::max (std::abs (l), std::abs (r));
+                const float want = peak > kCeiling ? kCeiling / peak : 1.f;
+                gr = want < gr ? want : want + (gr - want) * relCoef;    // instant attack, smooth release
+                l *= gr; r *= gr;
+                l = std::clamp (l, -kCeiling, kCeiling);
+                r = std::clamp (r, -kCeiling, kCeiling);
+            }
+            else
+            {
+                gr = 1.f;
+            }
+
+            if (! isSane (l) || ! isSane (r)) { l = r = 0.f; std::fill (delay.begin(), delay.end(), 0.f); sideHpLp.reset(); }
+
+            if (R != nullptr) { L[i] = l; R[i] = r; }
+            else              { L[i] = 0.5f * (l + r); }
+        }
+    }
+
+    float getGainReductionDb() const noexcept { return 20.f * std::log10 (std::max (1.0e-4f, gr)); }
+
+    static constexpr float kCeiling = 0.966f;   // -0.3 dBFS
+
+private:
+    float fs = 44100.f;
+    std::vector<float> delay;
+    int widx = 0, delaySamples = 40;
+    OnePoleLP sideHpLp;
+    Smooth boost, width;
+    float relCoef = 0.999f, gr = 1.f;
+    bool limiterOn = true;
+};
+}

@@ -24,7 +24,9 @@ namespace cal
     constexpr float bassComp        = 0.35f;   // partial resonance pass-band compensation
     constexpr float knee            = 0.8f;    // pre-filter mixer soft-clip knee
     constexpr float vcaAttackS      = 0.0007f; // declick attack
-    constexpr float vcaReleaseT60   = 0.010f;  // gate-off release in Envelope mode
+    constexpr float driftCents      = 9.f;     // full-scale analog drift (per oscillator, +/-)
+    constexpr float driftTauS       = 0.6f;    // random-walk smoothing
+    constexpr float driftHoldS      = 0.35f;   // new drift target every ~0.35 s
 }
 
 static float modWave (float ph, float shape) noexcept
@@ -59,8 +61,9 @@ void Voice::prepare (double rate)
     accChg   = tauCoef (cal::accentChargeS, fs);
     accDis   = tauCoef (cal::accentDischS, fs);
     ampAtk   = tauCoef (cal::vcaAttackS, fs);
-    ampRel   = decayMul (cal::vcaReleaseT60, fs);
+    ampRel   = decayMul (std::max (0.005f, p.releaseMs * 0.001f), fs);
     gateCoef = tauCoef (0.0015f, fs);
+    driftCoef = tauCoef (cal::driftTauS, fs);
     reset();
 }
 
@@ -70,7 +73,9 @@ void Voice::reset()
     droopA.reset(); droopB.reset(); bassLP.reset(); hpf.reset(); dc.reset();
     lp3.reset(); lp7.reset();
     ampEnv = gateEnv = fEnv = pEnv = accentCap = vcaAccent = vcaAccentSm = 0.f;
+    driftA = driftB = driftTgtA = driftTgtB = 0.f; driftCountdown = 0;
     gate = accented = attacking = gliding = false;
+    accentScale = 1.f;
 
     setParams (p);
     for (auto* s : { &sCutOct, &sRes, &sGain, &sFmBA, &sFmAB, &sFmB, &sOd, &sVol, &sLvlA, &sLvlB,
@@ -103,6 +108,7 @@ void Voice::setParams (const VoiceParams& np) noexcept
     // RC glide: the knob is the ~95 % arrival time (3 time constants).
     glideCoef = tauCoef (p.glideMs * 0.001f / 3.f, fs);
     pEnvMul   = decayMul (p.pmDecayMs * 0.001f, fs);
+    ampRel    = decayMul (std::max (0.005f, p.releaseMs * 0.001f), fs);
     if (! accented) fEnvMul = decayMul (p.fenvDecayMs * 0.001f, fs);
     // Manual: accented notes use Accent Decay only; normal notes Accent + Main decay.
     ampMul = decayMul ((accented ? p.accDecayMs : p.accDecayMs + p.mainDecayMs) * 0.001f, fs);
@@ -113,11 +119,12 @@ void Voice::refreshCoefficients() noexcept
     hpf.set (std::exp2 (sHpfOct.cur), fs);
 }
 
-void Voice::noteOn (int note, bool accent, bool slide) noexcept
+void Voice::noteOn (int note, bool accent, bool slide, float accentAmt) noexcept
 {
-    targetNote = (float) note;
-    accented   = accent;
-    vcaAccent  = accent ? p.ampAccent * cal::vcaAccentMax : 0.f;
+    targetNote  = (float) note;
+    accented    = accent;
+    accentScale = std::clamp (accentAmt, 0.f, 1.f);
+    vcaAccent   = accent ? p.ampAccent * cal::vcaAccentMax * accentScale : 0.f;
 
     if (slide && gate)
     {
@@ -171,9 +178,23 @@ void Voice::render (float* out, int n) noexcept
         const float lfoPitch = p.lfoDest == 1 ? lfo * p.lfoAmt * 12.f : 0.f;
         const float lfoShape = p.lfoDest == 2 ? lfo * p.lfoAmt * 0.5f : 0.f;
 
-        const float noteA = (p.oscAFixed ? 48.f : curNote) + p.oscAPitch + p.oscAFine * 0.01f + lfoPitch;
+        // analog drift: independent slow random walks (cheap, allocation-free)
+        if (p.drift > 0.f)
+        {
+            if (--driftCountdown <= 0)
+            {
+                driftCountdown = (int) (cal::driftHoldS * fs * (0.6f + 0.8f * std::abs (rng.bipolar())));
+                driftTgtA = rng.bipolar();
+                driftTgtB = rng.bipolar();
+            }
+            driftA += (driftTgtA - driftA) * driftCoef;
+            driftB += (driftTgtB - driftB) * driftCoef;
+        }
+        const float dScale = p.drift * cal::driftCents * 0.01f;
+
+        const float noteA = (p.oscAFixed ? 48.f : curNote) + p.oscAPitch + p.oscAFine * 0.01f + lfoPitch + driftA * dScale;
         const float noteB = (p.oscBFixed ? 48.f : curNote) + p.oscBPitch + p.oscBFine * 0.01f + lfoPitch
-                          + pEnv * p.pmEnvSt;
+                          + pEnv * p.pmEnvSt + driftB * dScale;
 
         // Exponential (1 V/oct-style) cross-modulation, using last sample's phases.
         float fA = 440.f * std::exp2 ((noteA - 69.f) / 12.f + sFmBA.next() * cal::fmOctaves * modWave (phB, p.pmShapeBA));
@@ -219,7 +240,7 @@ void Voice::render (float* out, int n) noexcept
 
         // ---- envelopes & accent capacitor --------------------------------------
         fEnv *= fEnvMul;
-        const float accDrive = accented ? fEnv * p.fltAccent : 0.f;
+        const float accDrive = accented ? fEnv * p.fltAccent * accentScale : 0.f;
         accentCap += (accDrive - accentCap) * (accDrive > accentCap ? accChg : accDis);
 
         // ---- filter cutoff (octave domain) --------------------------------------

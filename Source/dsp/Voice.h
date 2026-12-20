@@ -22,6 +22,7 @@ struct VoiceParams
     float cvAmt = 0.35f, fmShapeB = 0, fmAmtB = 0, fenvDecayMs = 300, fenvAmtOct = 2.5f;
     // amp
     float accDecayMs = 120, mainDecayMs = 260, overdrive = 0, ampAccent = 0.5f, volumeDb = -6;
+    float releaseMs = 10, drift = 0;
     bool  gateMode = false, bassBoost = false, phaseOd = false;
     // lfo (value is computed by the processor, tempo-locked)
     int   lfoDest = 0; float lfoAmt = 0;
@@ -37,8 +38,9 @@ public:
     void setParams (const VoiceParams& p) noexcept;       // updates smoother targets
     void setLfo (float bipolar) noexcept { lfo = bipolar; }
 
-    /** note: MIDI note number (already transposed). slide: legato glide, no retrigger. */
-    void noteOn (int note, bool accent, bool slide) noexcept;
+    /** note: MIDI note number (already transposed). slide: legato glide, no retrigger.
+        accentAmt scales the accent (humanisation); 1 = full. */
+    void noteOn (int note, bool accent, bool slide, float accentAmt = 1.f) noexcept;
     void noteOff() noexcept;
     bool isGateOn() const noexcept { return gate; }
 
@@ -76,7 +78,12 @@ private:
     float fEnv = 0.f, fEnvMul = 1.f;
     float pEnv = 0.f, pEnvMul = 1.f;
     bool  gate = false, accented = false;
+    float accentScale = 1.f;
     float accentCap = 0.f, accChg = 0.f, accDis = 0.f;
+
+    // analog drift: slow random walk per oscillator (cents)
+    float driftA = 0.f, driftB = 0.f, driftTgtA = 0.f, driftTgtB = 0.f, driftCoef = 0.f;
+    int   driftCountdown = 0;
     float vcaAccent = 0.f;
 
     // filter + post
