@@ -14,7 +14,7 @@ jobs:
   windows-vst3:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache JUCE
         uses: actions/cache@v4
@@ -22,8 +22,12 @@ jobs:
           path: build/_deps
           key: juce-8.0.4-windows
 
+      - name: Toolchain info
+        run: cmake --version
+
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+        # No hard-coded generator: CMake picks whichever Visual Studio the runner image ships.
+        run: cmake -S . -B build -A x64
 
       - name: Build VST3 + Standalone + DSP test
         run: cmake --build build --config Release --target NeptunePhoton333_VST3 NeptunePhoton333_Standalone PhotonDspTest --parallel
@@ -58,9 +62,9 @@ jobs:
           path: dist
 
   macos-au-vst3:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache JUCE
         uses: actions/cache@v4
