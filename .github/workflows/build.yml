@@ -6,6 +6,11 @@ on:
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing tag (e.g. v0.1.1) to attach this run's plugin zips to; leave empty for a plain build"
+        required: false
+        default: ""
 
 env:
   BUILD_TYPE: Release
@@ -133,3 +138,38 @@ jobs:
         with:
           name: NeptunePhoton333-macOS-AU-VST3
           path: NeptunePhoton333-macOS.zip
+
+  # On a version tag (or a manual run naming a tag), attach the validated plugins to
+  # the GitHub Release so they never expire like workflow artefacts do.
+  release:
+    needs: [ windows-vst3, macos-au-vst3 ]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefacts
+
+      - name: Package zips
+        run: |
+          mkdir upload
+          cd artefacts/NeptunePhoton333-Windows-VST3
+          rm -f pluginval.log
+          zip -qry "../../upload/NeptunePhoton333-${TAG}-Windows-VST3.zip" .
+          cd ../..
+          cp artefacts/NeptunePhoton333-macOS-AU-VST3/NeptunePhoton333-macOS.zip "upload/NeptunePhoton333-${TAG}-macOS-AU-VST3.zip"
+          ls -l upload
+
+      - name: Create or update the release
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "Neptune Photon 333 $TAG" \
+              --notes "Windows: unzip and copy the \"Neptune Photon 333.vst3\" folder to C:\\Program Files\\Common Files\\VST3, then rescan in your DAW. macOS: copy the .component to ~/Library/Audio/Plug-Ins/Components (and/or the .vst3 to ~/Library/Audio/Plug-Ins/VST3). See CHANGELOG.md for what's new."
+          fi
+          gh release upload "$TAG" upload/*.zip --clobber
