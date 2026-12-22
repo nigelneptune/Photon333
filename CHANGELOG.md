@@ -1,5 +1,44 @@
 # Changelog
 
+## v0.1.2
+
+**Sound**
+* New **Envelope Mode**: *303* (VCA holds while gated, slow exponential sag) or *777 Blip*.
+  Default for new sessions: 303. Older sessions load in Blip, so they sound as before.
+* Fixed the hard-cut decay cliff: every note ends with an exponential tail (14 ms minimum).
+* Fixed repeated distortion plucks: legato and slid notes keep the filter envelope, VCA
+  and accent state, so high drive + resonance gives a sustained scream.
+* Accent reworked: sweep capacitor charge time follows Resonance and stacks on consecutive
+  accents; accented notes get their own filter decay (**Acc Flt Decay**, default 200 ms);
+  accent no longer shortens the VCA.
+* Filter envelope has a short slewed attack; square-wave pulse width narrows slightly with pitch.
+* Resonance gain compensation is now subtle (`1 + 0.9·res`) instead of up to +11 dB.
+* New **Pre Drive** (pre-filter overdrive) alongside the existing post-filter Overdrive.
+* **777 / 303 mods**: Env Mod+ (×1.47), Accent+ (×2.1), Rubberduck (env-mod slew),
+  Zero Glide, Manual Accent and Manual Slide (hold buttons). See `docs/MODS.md`.
+
+**Headroom**
+* Every factory preset peaks at or below -6 dBFS at 0 dB boost, checked in CI by the new
+  `PhotonPresetTest`. The safety limiter ceiling is now -1 dBFS and is only a safety net.
+
+**Presets**
+* New **Creamy Blip** pack (11–18): saw, env mod near the top, medium creamy decay,
+  Bass Boost on. *11 Creamy Blip* is the default sound. Presets 1–10 keep their numbers.
+
+**UI**
+* Value readout under every knob; double-click to type an exact value (units optional,
+  clamped; choices case-insensitive, `1/16` style divisions; Esc cancels; focus returns
+  to the DAW). The editor (`Neptune::InlineValueEditor`) is shared across the suite.
+* Two new skins: **Hardware Edition** (anodised graphite faceplate, engraved legends,
+  machined silver knobs, tactile switches, rack screws) and **Neptune Ice**.
+* New panel row: ENVELOPE, 777 / 303 MODS, PERFORMANCE, OUTPUT.
+* About: main developer credit, splitstems.com (with description), scribesim.co.uk,
+  SoundCloud, and a version badge.
+
+**Compatibility**
+* Parameter IDs only appended. Saved patterns, the loaded pattern file and the 777 bank
+  are unchanged.
+
 ## v0.1.1
 
 **UI**

@@ -47,11 +47,23 @@ PhotonPanel::PhotonPanel (PhotonProcessor& p, SkinLookAndFeel& l)
     rows.push_back ({ { "LFO  (TEMPO SYNC)", { 1150, 382, 310, 150 } },
         { K (pid::lfoRate, "Rate"), K (pid::lfoShape, "Shape"), K (pid::lfoDest, "Dest"), K (pid::lfoAmt, "Amount") } });
 
+    // ---- Row 4 (v0.1.2): ENVELOPE | 777 / 303 MODS | PERFORMANCE | OUTPUT ----------------------
+    auto M = [&] (const char* id, const char* text) { return make<MomentaryButton> (s, id, text, touch, paramMenu); };
+    rows.push_back ({ { "ENVELOPE", { 20, 540, 310, 150 } },
+        { S (pid::envMode, "Mode", { "303", "Blip" }), K (pid::accFltDecay, "Acc Flt Decay") } });
+    rows.push_back ({ { "777 / 303 MODS", { 340, 540, 560, 150 } },
+        { B (pid::modEnvPlus, "ENV MOD+"), B (pid::modAccPlus, "ACCENT+"), K (pid::modRubber, "Rubberduck"),
+          K (pid::preDrive, "Pre Drive"), B (pid::modZeroGlide, "ZERO GLIDE") } });
+    rows.push_back ({ { "PERFORMANCE", { 910, 540, 240, 150 } },
+        { M (pid::manAccent, "MAN ACCENT"), M (pid::manSlide, "MAN SLIDE") } });
+    rows.push_back ({ { "OUTPUT", { 1160, 540, 300, 150 } },
+        { S (pid::outBoost, "Boost", { "0 dB", "+6", "+12" }), B (pid::outLimiter, "LIMITER"), K (pid::outWidth, "Width") } });
+
     // ---- Sequencer strip ------------------------------------------------------------------------
-    rows.push_back ({ { "CLOCK", { 20, 546, 330, 150 } },
+    rows.push_back ({ { "CLOCK", { 20, 704, 330, 150 } },
         { B (pid::seqRun, "RUN"), B (pid::seqSync, "HOST SYNC"), K (pid::seqTempo, "Tempo"), K (pid::seqSwing, "Swing"),
           K (pid::seqHuman, "Humanize") } });
-    rows.push_back ({ { "PATTERN", { 20, 704, 330, 150 } },
+    rows.push_back ({ { "PATTERN", { 20, 862, 330, 150 } },
         { K (pid::seqRate, "Rate"), K (pid::seqLength, "Length"), K (pid::seqChain, "Chain"), K (pid::seqTrans, "Transpose"),
           B (pid::seqKeyTrans, "KEY TRANS") } });
 
@@ -61,14 +73,14 @@ PhotonPanel::PhotonPanel (PhotonProcessor& p, SkinLookAndFeel& l)
         touched (pid::remixOn);
         if (remixButton->getToggleState()) proc.bumpRemixSeed();   // every activation = a fresh remix
     };
-    rows.push_back ({ { "REMIX", { 360, 704, 240, 150 } },
+    rows.push_back ({ { "REMIX", { 360, 862, 240, 150 } },
         { K (pid::remixX, "X Axis"), remixButton, K (pid::remixY, "Y Axis") } });
 
-    extraSections.push_back ({ "INFORMATION", { 360, 546, 420, 150 } });
-    extraSections.push_back ({ "EDIT", { 610, 704, 170, 150 } });
-    extraSections.push_back ({ "STEP EDITOR", { 790, 546, 670, 248 } });
-    extraSections.push_back ({ "PATTERN SELECT", { 790, 802, 670, 52 } });
-    extraSections.push_back ({ "SEQUENCE TOOLS", { 20, 866, 1160, 76 } });
+    extraSections.push_back ({ "INFORMATION", { 360, 704, 420, 150 } });
+    extraSections.push_back ({ "EDIT", { 610, 862, 170, 150 } });
+    extraSections.push_back ({ "STEP EDITOR", { 790, 704, 670, 248 } });
+    extraSections.push_back ({ "PATTERN SELECT", { 790, 960, 670, 52 } });
+    extraSections.push_back ({ "SEQUENCE TOOLS", { 20, 1024, 1160, 76 } });
 
     addAndMakeVisible (oled);
     addAndMakeVisible (grid);
@@ -340,7 +352,7 @@ void PhotonPanel::showMainMenu()
     m.addSubMenu ("Output Boost", boost);
 
     juce::PopupMenu safety;
-    safety.addItem ("Safety Limiter (-0.3 dBFS ceiling)", true, val (pid::outLimiter) > 0.5f,
+    safety.addItem ("Safety Limiter (-1 dBFS ceiling)", true, val (pid::outLimiter) > 0.5f,
                     [this, on = val (pid::outLimiter) > 0.5f] { setParam (pid::outLimiter, on ? 0.f : 1.f); });
     const float w = val (pid::outWidth);
     for (int pct : { 0, 15, 30, 50, 100 })
@@ -355,7 +367,7 @@ void PhotonPanel::showMainMenu()
     juce::PopupMenu scale;
     for (int pct : { 75, 100, 125, 150 })
         scale.addItem (juce::String (pct) + "%", [this, pct] { if (onScale) onScale ((float) pct / 100.f); });
-    scale.addItem ("Reset Size", [this] { if (onScale) onScale (0.85f); });
+    scale.addItem ("Reset Size", [this] { if (onScale) onScale (0.8f); });
     m.addSubMenu ("UI Scale", scale);
 
     juce::PopupMenu skins;
@@ -481,7 +493,7 @@ void PhotonPanel::resized()
             if (dynamic_cast<juce::TextButton*> (comps[(size_t) i]) != nullptr)
                 comps[(size_t) i]->setBounds (cell.withSizeKeepingCentre (juce::jmin (w - 8, 74), 46).translated (0, -6));
             else
-                comps[(size_t) i]->setBounds (cell.withSizeKeepingCentre (juce::jmin (w, 82), juce::jmin (area.getHeight(), 112)));
+                comps[(size_t) i]->setBounds (cell.withSizeKeepingCentre (juce::jmin (w, 88), juce::jmin (area.getHeight(), 122)));
         }
     }
 
@@ -539,27 +551,52 @@ void PhotonPanel::paint (juce::Graphics& g)
     if (s.brushed)
     {
         juce::Random rng (1997);
-        for (int i = 0; i < 460; ++i)
+        for (int i = 0; i < s.grainLines; ++i)
         {
             const float y = rng.nextFloat() * r.getHeight();
             g.setColour (s.brushStreak.withMultipliedAlpha (0.4f + rng.nextFloat()));
             g.drawHorizontalLine ((int) y, rng.nextFloat() * r.getWidth() * 0.5f, r.getWidth() * (0.5f + rng.nextFloat() * 0.5f));
         }
+        if (s.machined)   // anodised micro-grain: a second, darker set of hairlines
+            for (int i = 0; i < s.grainLines / 2; ++i)
+            {
+                const float y = rng.nextFloat() * r.getHeight();
+                g.setColour (juce::Colours::black.withAlpha (0.035f + 0.04f * rng.nextFloat()));
+                g.drawHorizontalLine ((int) y, rng.nextFloat() * r.getWidth() * 0.3f, r.getWidth() * (0.4f + rng.nextFloat() * 0.6f));
+            }
+    }
+
+    if (s.screws)
+    {
+        // faceplate bevel + four rack screws
+        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.drawRect (r.reduced (1.f), 1.f);
+        g.setColour (juce::Colours::black.withAlpha (0.5f));
+        g.drawRect (r, 1.f);
+        using P = juce::Point<float>;
+        for (auto pt : std::initializer_list<P> { P (10.f, 10.f), P (W - 10.f, 10.f), P (10.f, H - 10.f), P (W - 10.f, H - 10.f) })
+        {
+            auto head = juce::Rectangle<float> (11.f, 11.f).withCentre (pt);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe8ecf0), head.getX(), head.getY(),
+                                                     juce::Colour (0xff5c646e), head.getRight(), head.getBottom(), false));
+            g.fillEllipse (head);
+            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.drawEllipse (head, 0.8f);
+            g.drawLine (pt.x - 3.5f, pt.y + 1.f, pt.x + 3.5f, pt.y - 1.f, 1.4f);   // slot
+        }
     }
 
     // brand
-    g.setColour (s.legend);
     g.setFont (panelFont (26.f));
-    g.drawText ("NEPTUNE", 68, 10, 170, 38, juce::Justification::centredLeft);
+    drawLegend (g, s, "NEPTUNE", { 68.f, 10.f, 170.f, 38.f }, juce::Justification::centredLeft, s.legend);
     g.setFont (panelFont (11.f, false));
-    g.setColour (s.legendDim);
-    g.drawText ("PRECISION AUDIOWARE  /  MONOPHONIC ANALOG-MODELLED BASSLINE", 214, 10, 540, 38, juce::Justification::centredLeft);
-    g.setColour (s.legend);
+    drawLegend (g, s, "PRECISION AUDIOWARE  /  MONOPHONIC ANALOG-MODELLED BASSLINE", { 214.f, 10.f, 540.f, 38.f },
+                juce::Justification::centredLeft, s.legendDim);
     g.setFont (panelFont (34.f));
-    g.drawText ("PHOTON 333", juce::Rectangle<int> (W - 290, H - 58, 270, 44), juce::Justification::centredRight);
+    drawLegend (g, s, "PHOTON 333", juce::Rectangle<float> (W - 290.f, H - 58.f, 270.f, 44.f), juce::Justification::centredRight, s.legend);
     g.setFont (panelFont (10.f, false));
-    g.setColour (s.legendDim);
-    g.drawText (juce::String ("v") + kVersion, juce::Rectangle<int> (W - 290, H - 22, 270, 14), juce::Justification::centredRight);
+    drawLegend (g, s, juce::String ("v") + kVersion, juce::Rectangle<float> (W - 290.f, H - 22.f, 270.f, 14.f),
+                juce::Justification::centredRight, s.legendDim);
 
     auto drawSection = [&] (const Section& sec)
     {

@@ -72,7 +72,11 @@ public:
 
     float getGainReductionDb() const noexcept { return 20.f * std::log10 (std::max (1.0e-4f, gr)); }
 
-    static constexpr float kCeiling = 0.966f;   // -0.3 dBFS
+    // Safety net only: factory presets are calibrated to peak at or below -6 dBFS at 0 dB
+    // boost (checked in CI), so the limiter never shapes the normal sound. It is there
+    // for runaway resonance / +12 dB boost accidents, and sits 1 dB under full scale to
+    // leave room for inter-sample peaks.
+    static constexpr float kCeiling = 0.891f;   // -1.0 dBFS
 
 private:
     float fs = 44100.f;

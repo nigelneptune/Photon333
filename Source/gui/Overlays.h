@@ -30,7 +30,7 @@ private:
     void timerCallback() override { repaint(); }
     juce::Rectangle<int> card() const;
     PhotonProcessor& proc;
-    juce::HyperlinkButton site, soundcloud;
+    juce::HyperlinkButton site, scribesim, soundcloud;
     juce::TextButton close { "CLOSE" };
 };
 

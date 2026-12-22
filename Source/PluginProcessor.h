@@ -145,7 +145,7 @@ private:
     juce::MemoryBlock importedRaw; juce::String importedName;
 
     std::atomic<int> skin { 0 };
-    std::atomic<float> editorScale { 0.85f };
+    std::atomic<float> editorScale { 0.8f };
     std::atomic<float> liveCutoff { 500.f }, liveBpm { 120.f }, liveGr { 0.f };
     std::atomic<bool> liveRunning { false };
     std::atomic<double> preparedRate { 44100.0 };

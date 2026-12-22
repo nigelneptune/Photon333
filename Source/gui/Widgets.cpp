@@ -34,8 +34,10 @@ void PanelSlider::mouseUp (const juce::MouseEvent& e)   { if (! rightClicked) ju
 
 // ============================================================================ Knob
 Knob::Knob (APVTS& s, const juce::String& id, const juce::String& text, TouchFn onTouch, MenuFn onMenu)
-    : slider (*s.getParameter (id)), legend (text)
+    : slider (*s.getParameter (id)), readout (*s.getParameter (id)), legend (text)
 {
+    addAndMakeVisible (readout);
+    readout.onCommitted = [onTouch, id] { if (onTouch) onTouch (id); };
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     slider.setRotaryParameters (juce::degreesToRadians (225.f), juce::degreesToRadians (495.f), true);
@@ -50,14 +52,55 @@ Knob::Knob (APVTS& s, const juce::String& id, const juce::String& text, TouchFn 
 
 void Knob::resized()
 {
-    slider.setBounds (getLocalBounds().withTrimmedBottom (16));
+    auto r = getLocalBounds();
+    r.removeFromBottom (15);                                   // legend
+    readout.setBounds (r.removeFromBottom (15).reduced (juce::jmax (2, getWidth() / 10), 1));
+    slider.setBounds (r);
+}
+
+void Knob::lookAndFeelChanged()
+{
+    const auto& s = skinOf (*this);
+    readout.textColour = s.oledText;
+    readout.backColour = s.oledBg.withAlpha (0.75f);
+    readout.editBack   = s.oledBg;
+    readout.accent     = s.knobArc;
+    readout.repaint();
+}
+
+// ================================================================= MomentaryButton
+MomentaryButton::MomentaryButton (APVTS& s, const juce::String& id, const juce::String& text, TouchFn onTouch, MenuFn onMenu)
+    : juce::TextButton (text), param (*s.getParameter (id)),
+      att (param, [this] (float v) { setToggleState (v > 0.5f, juce::dontSendNotification); }, nullptr),
+      touch (std::move (onTouch)), menu (std::move (onMenu))
+{
+    setClickingTogglesState (false);
+    att.sendInitialUpdate();
+}
+
+void MomentaryButton::mouseDown (const juce::MouseEvent& e)
+{
+    if (touch) touch (param.getParameterID());
+    if (e.mods.isPopupMenu()) { if (menu) menu (param.getParameterID()); return; }
+    att.beginGesture();
+    att.setValueAsPartOfGesture (1.f);
+    juce::TextButton::mouseDown (e);
+}
+
+void MomentaryButton::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu()) return;
+    att.setValueAsPartOfGesture (0.f);
+    att.endGesture();
+    juce::TextButton::mouseUp (e);
 }
 
 void Knob::paint (juce::Graphics& g)
 {
-    g.setColour (skinOf (*this).legend);
+    const auto& s = skinOf (*this);
+    if (readout.textColour != s.oledText) lookAndFeelChanged();   // skin may arrive late
     g.setFont (panelFont (10.5f));
-    g.drawFittedText (legend.toUpperCase(), getLocalBounds().removeFromBottom (16), juce::Justification::centred, 1, 0.8f);
+    drawLegend (g, s, legend.toUpperCase(), getLocalBounds().removeFromBottom (15).toFloat(), juce::Justification::centred, s.legend);
 }
 
 // ===================================================================== ChoiceSwitch

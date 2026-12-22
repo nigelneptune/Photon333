@@ -117,6 +117,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     add (new APC (id (pid::rndRoot),    "RND Root", juce::StringArray { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 9));
     add (new APF (id (pid::rndDensity), "RND Density", NR (0.f, 100.f, 1.f), 70.f, unit ("%")));
 
+    // ---- v0.1.2 (appended only: older sessions keep their IDs and indices) ----------
+    add (new APC (id (pid::envMode),     "Envelope Mode", juce::StringArray { "303 Classic", "777 Blip" }, 0));
+    add (new APF (id (pid::accFltDecay), "Accent Filter Decay", skewed (20.f, 1000.f, 200.f), 200.f, unit ("ms")));
+    add (new APF (id (pid::preDrive),    "Pre-Filter Drive", NR (0.f, 1.f), 0.f));
+    add (new APF (id (pid::modRubber),   "Rubberduck", NR (0.f, 1.f), 0.f));
+    add (new APB (id (pid::modEnvPlus),  "Env Mod+", false));
+    add (new APB (id (pid::modAccPlus),  "Accent+", false));
+    add (new APB (id (pid::modZeroGlide),"Zero Glide", false));
+    add (new APB (id (pid::manAccent),   "Manual Accent", false));
+    add (new APB (id (pid::manSlide),    "Manual Slide", false));
+
     return { p.begin(), p.end() };
 }
 

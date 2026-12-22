@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Skins.h"
+#include "InlineValueEditor.h"
 #include "seq/Sequencer.h"
 
 class PhotonProcessor;
@@ -36,10 +37,26 @@ public:
     Knob (APVTS&, const juce::String& paramId, const juce::String& legend, TouchFn onTouch, MenuFn onMenu);
     void resized() override;
     void paint (juce::Graphics&) override;
+    void lookAndFeelChanged() override;
     PanelSlider slider;
+    Neptune::InlineValueEditor readout;      // double-click to type an exact value
 private:
     juce::String legend;
     std::unique_ptr<APVTS::SliderAttachment> att;
+};
+
+/** Momentary performance button (held = on), e.g. Manual Accent / Manual Slide. */
+class MomentaryButton final : public juce::TextButton
+{
+public:
+    MomentaryButton (APVTS&, const juce::String& paramId, const juce::String& text, TouchFn onTouch, MenuFn onMenu);
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    juce::String getTooltip() override { return tooltipFor (param) + "  (hold)"; }
+private:
+    juce::RangedAudioParameter& param;
+    juce::ParameterAttachment att;
+    TouchFn touch; MenuFn menu;
 };
 
 /** Hardware-style bat-handle toggle for 2/3-way choice parameters. */

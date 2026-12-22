@@ -9,7 +9,7 @@
 class PhotonPanel final : public juce::Component, private juce::Timer
 {
 public:
-    static constexpr int W = 1480, H = 960;
+    static constexpr int W = 1480, H = 1120;
 
     PhotonPanel (PhotonProcessor&, Photon::SkinLookAndFeel&);
     ~PhotonPanel() override;

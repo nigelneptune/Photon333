@@ -26,6 +26,14 @@ struct VoiceParams
     bool  gateMode = false, bassBoost = false, phaseOd = false;
     // lfo (value is computed by the processor, tempo-locked)
     int   lfoDest = 0; float lfoAmt = 0;
+    // v0.1.2: envelope character, accent filter decay and the classic 777 / 303 mods
+    int   envMode = 0;                      // 0 = 303 Classic (VCA holds while gated), 1 = 777 Blip
+    float accFltDecayMs = 200;              // filter-env decay on accented notes (303: ~200 ms)
+    float preDrive = 0;                     // "Devilfish" pre-filter overdrive
+    float rubber = 0;                       // "Rubberduck": slew on the env-mod CV
+    bool  envPlus = false, accPlus = false; // Env Mod+ (R131 220k->150k), Accent+ (R130 100k->47k)
+    bool  zeroGlide = false;                // slides become legato jumps (no glide, no retrigger)
+    bool  manAccent = false, manSlide = false;
 };
 
 /** Monophonic acid voice. Runs entirely at the oversampled rate. */
@@ -60,7 +68,12 @@ private:
 
     // smoothed controls (octave / dB / linear domains)
     Smooth sCutOct, sRes, sGain, sFmBA, sFmAB, sFmB, sOd, sVol, sLvlA, sLvlB, sSubA, sSubB, sNoise,
-           sShapeA, sShapeB, sSlope, sHpfOct, sBass, sPhase, sAmpGate;
+           sShapeA, sShapeB, sSlope, sHpfOct, sBass, sPhase, sAmpGate, sPre;
+
+    // v0.1.2 envelope / mod state
+    bool  fAttacking = false;
+    float fAtk = 0.f, rubberState = 0.f, rubberCoef = 1.f;
+    float ampRelFloor = 1.f;
 
     // oscillator state
     float phA = 0.f, phB = 0.f, lastA = 0.f, lastB = 0.f;

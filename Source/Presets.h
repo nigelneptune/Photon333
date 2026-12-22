@@ -15,6 +15,10 @@ struct FactoryPreset
 
 const std::vector<FactoryPreset>& factoryPresets();
 
+/** The sound a fresh instance opens with: "11 Creamy Blip" (first of the v0.1.2 pack).
+    The pack is appended after the original ten so saved program numbers never shift. */
+inline constexpr int kDefaultProgram = 10;
+
 /** Resets every parameter to default (except Run / Host Sync), applies the preset and
     writes its pattern into pattern slot 1. Message thread. */
 void applyPreset (const FactoryPreset&, juce::AudioProcessorValueTreeState&, PatternBank&);

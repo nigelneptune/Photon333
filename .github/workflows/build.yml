@@ -35,12 +35,19 @@ jobs:
         run: cmake -S . -B build -A x64
 
       - name: Build VST3 + Standalone + DSP test
-        run: cmake --build build --config Release --target NeptunePhoton333_VST3 NeptunePhoton333_Standalone PhotonDspTest --parallel
+        run: cmake --build build --config Release --target NeptunePhoton333_VST3 NeptunePhoton333_Standalone PhotonDspTest PhotonPresetTest --parallel
 
       - name: DSP torture test (44.1 / 48 / 96 kHz, NaN / runaway guards)
         shell: pwsh
         run: |
           $exe = Get-ChildItem build -Recurse -Filter PhotonDspTest.exe | Select-Object -First 1
+          & $exe.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Preset headroom test (every factory preset <= -6 dBFS)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Recurse -Filter PhotonPresetTest.exe | Select-Object -First 1
           & $exe.FullName
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
@@ -109,12 +116,14 @@ jobs:
       - name: Build AU + VST3 + DSP test
         run: >
           cmake --build build --config Release
-          --target NeptunePhoton333_AU NeptunePhoton333_VST3 PhotonDspTest -- -quiet
+          --target NeptunePhoton333_AU NeptunePhoton333_VST3 PhotonDspTest PhotonPresetTest -- -quiet
 
       - name: DSP torture test
         run: |
           TEST=$(find build -type f -name PhotonDspTest -perm -111 | head -n 1)
           "$TEST"
+          PTEST=$(find build -type f -name PhotonPresetTest -perm -111 | head -n 1)
+          "$PTEST"
 
       - name: Install AU and run auval
         run: |

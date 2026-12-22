@@ -65,10 +65,11 @@ void EmblemButton::paintButton (juce::Graphics& g, bool over, bool down)
 // ====================================================================== About
 AboutOverlay::AboutOverlay (PhotonProcessor& p)
     : proc (p),
-      site ("www.splitstems.com", juce::URL ("https://www.splitstems.com")),
-      soundcloud ("soundcloud.com/nigelneptune", juce::URL ("https://soundcloud.com/nigelneptune"))
+      site ("splitstems.com", juce::URL ("https://www.splitstems.com")),
+      scribesim ("scribesim.co.uk", juce::URL ("https://scribesim.co.uk")),
+      soundcloud ("Nigel Neptune on SoundCloud", juce::URL ("https://soundcloud.com/nigelneptune"))
 {
-    for (auto* l : { &site, &soundcloud })
+    for (auto* l : { &site, &scribesim, &soundcloud })
     {
         l->setFont (panelFont (15.f), false, juce::Justification::centred);
         addAndMakeVisible (*l);
@@ -80,7 +81,7 @@ AboutOverlay::AboutOverlay (PhotonProcessor& p)
 
 juce::Rectangle<int> AboutOverlay::card() const
 {
-    return getLocalBounds().withSizeKeepingCentre (640, 560);
+    return getLocalBounds().withSizeKeepingCentre (700, 640);
 }
 
 void AboutOverlay::mouseDown (const juce::MouseEvent& e)
@@ -91,15 +92,16 @@ void AboutOverlay::mouseDown (const juce::MouseEvent& e)
 void AboutOverlay::resized()
 {
     auto c = card();
-    site.setBounds (c.getX() + 40, c.getY() + 330, c.getWidth() - 80, 26);
-    soundcloud.setBounds (c.getX() + 40, c.getY() + 358, c.getWidth() - 80, 26);
+    site.setBounds (c.getX() + 40, c.getY() + 336, c.getWidth() - 80, 24);
+    scribesim.setBounds (c.getX() + 40, c.getY() + 382, c.getWidth() - 80, 24);
+    soundcloud.setBounds (c.getX() + 40, c.getY() + 408, c.getWidth() - 80, 24);
     close.setBounds (c.getCentreX() - 60, c.getBottom() - 52, 120, 36);
 }
 
 void AboutOverlay::paint (juce::Graphics& g)
 {
     const auto& s = skinOf (*this);
-    for (auto* l : { &site, &soundcloud }) l->setColour (juce::HyperlinkButton::textColourId, s.oledText);
+    for (auto* l : { &site, &scribesim, &soundcloud }) l->setColour (juce::HyperlinkButton::textColourId, s.oledText);
 
     g.fillAll (juce::Colours::black.withAlpha (0.55f));
     auto c = card().toFloat();
@@ -117,22 +119,39 @@ void AboutOverlay::paint (juce::Graphics& g)
     g.setFont (panelFont (14.f, false));
     g.setColour (s.legendDim);
     g.drawText ("Neptune Precision AudioWare  -  Planet Neptune Enterprises", text.removeFromTop (22.f), juce::Justification::centred);
-    g.drawText (juce::String ("Version v") + kVersion + "   |   " + JucePlugin_Manufacturer, text.removeFromTop (22.f), juce::Justification::centred);
     g.setColour (s.legend);
-    g.setFont (panelFont (13.f, false));
-    g.drawFittedText ("A clean-room, studio-grade monophonic acid bassline instrument: dual PolyBLEP VCOs,\n"
-                      "switchable 3-pole / 7-pole ZDF filter, accent capacitor and a 64-step sequencer.",
-                      text.removeFromTop (44.f).toNearestInt(), juce::Justification::centred, 2);
+    g.setFont (panelFont (14.f));
+    g.drawText ("Main Developer: Nigel Neptune (Neptune Precision AudioWare)", text.removeFromTop (22.f), juce::Justification::centred);
 
-    // links occupy y+330..y+384 (child buttons)
-    auto safety = c.reduced (36.f, 0.f).withTrimmedTop (392.f).removeFromTop (26.f);
+    // version badge
+    auto badge = text.removeFromTop (26.f).withSizeKeepingCentre (86.f, 20.f);
+    g.setColour (s.knobArc);
+    g.fillRoundedRectangle (badge, 10.f);
+    g.setColour (s.knobArc.getPerceivedBrightness() > 0.55f ? juce::Colours::black : juce::Colours::white);
+    g.setFont (panelFont (12.f));
+    g.drawText (juce::String ("v") + kVersion, badge, juce::Justification::centred);
+
+    g.setColour (s.legendDim);
+    g.setFont (panelFont (12.5f, false));
+    g.drawFittedText ("A clean-room, studio-grade acid bassline synthesizer: 303-style envelopes and accent sweep,\n"
+                      "dual VCOs with subs, 3-pole / 7-pole filter, 777 mods and a 64-step sequencer.",
+                      text.removeFromTop (40.f).toNearestInt(), juce::Justification::centred, 2);
+
+    // links (child buttons) at y+336 / +382 / +408; splitstems description sits under its link
+    g.setColour (s.legendDim);
+    g.setFont (panelFont (12.f, false));
+    g.drawFittedText ("A professional-grade, browser-based stem splitting and audio editing studio powered by AI audio separation.",
+                      juce::Rectangle<int> ((int) c.getX() + 30, (int) c.getY() + 360, (int) c.getWidth() - 60, 20),
+                      juce::Justification::centred, 1, 0.8f);
+
+    auto safety = c.reduced (36.f, 0.f).withTrimmedTop (442.f).removeFromTop (26.f);
     g.setColour (s.ledOn);
     g.setFont (panelFont (12.5f));
     g.drawText ("Safety: start at 0 dB Output Boost and raise it only after checking your monitor level.",
                 safety, juce::Justification::centred);
 
     // diagnostics strip
-    auto diag = c.reduced (24.f, 0.f).withTrimmedTop (426.f).removeFromTop (60.f);
+    auto diag = c.reduced (24.f, 0.f).withTrimmedTop (476.f).removeFromTop (60.f);
     g.setColour (s.oledBg);
     g.fillRoundedRectangle (diag, 6.f);
     g.setColour (s.oledText);

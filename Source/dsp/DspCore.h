@@ -137,8 +137,9 @@ struct ZdfCascade
 
     void reset() noexcept { for (auto& v : s) v = 0.f; }
 
-    /** fc = desired resonant-peak frequency, res01 = 0..~1.05 normalised loop gain. */
-    float process (float x, float fc, float res01, float fs, float bassComp) noexcept
+    /** fc = desired resonant-peak frequency, res01 = 0..~1.05 normalised loop gain.
+        makeup = pass-band compensation per unit of normalised loop gain (same for 3 and 7 poles). */
+    float process (float x, float fc, float res01, float fs, float makeup) noexcept
     {
         const float stageHz = std::min (fc / kTanPiN, 0.42f * fs);
         const float g = std::tan (kPi * stageHz / fs);
@@ -161,9 +162,11 @@ struct ZdfCascade
             s[i] = std::clamp (y + v, -6.f, 6.f); // hard guard: states can never run away
         }
 
-        // Partial pass-band gain compensation keeps the classic "bass drop" with
-        // rising resonance while stopping the patch from vanishing.
-        return y * (1.f + bassComp * k);
+        // Partial pass-band gain compensation keeps the classic "bass drop" with rising
+        // resonance while stopping the patch from vanishing. Scaled by the *normalised*
+        // loop gain, so 3- and 7-pole get the same gentle (<= +6 dB) make-up instead of the
+        // old k-proportional boost that hit +11 dB on the 3-pole.
+        return y * (1.f + makeup * res01);
     }
 
     bool sane() const noexcept

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(NeptunePhoton333 VERSION 0.1.1 LANGUAGES C CXX)
+project(NeptunePhoton333 VERSION 0.1.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,7 +30,7 @@ juce_add_plugin(NeptunePhoton333
     PLUGIN_MANUFACTURER_CODE    Nptn
     PLUGIN_CODE                 Ph33
     PRODUCT_NAME                "Neptune Photon 333"
-    VERSION                     0.1.1
+    VERSION                     0.1.2
     FORMATS                     ${PHOTON_FORMATS}
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE
@@ -42,7 +42,7 @@ juce_add_plugin(NeptunePhoton333
     VST3_CATEGORIES             Instrument Synth Mono
     DESCRIPTION                 "Monophonic dual-VCO acid bassline synthesizer with 64-step sequencer")
 
-target_sources(NeptunePhoton333 PRIVATE
+set(PHOTON_SOURCES
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Parameters.cpp
@@ -55,7 +55,9 @@ target_sources(NeptunePhoton333 PRIVATE
     Source/seq/Bank777Data.cpp
     Source/gui/Skins.cpp
     Source/gui/Widgets.cpp
-    Source/gui/Overlays.cpp)
+    Source/gui/Overlays.cpp
+    Source/gui/InlineValueEditor.cpp)
+target_sources(NeptunePhoton333 PRIVATE ${PHOTON_SOURCES})
 
 target_include_directories(NeptunePhoton333 PRIVATE Source)
 
@@ -81,3 +83,12 @@ target_sources(PhotonDspTest PRIVATE Tests/DspTest.cpp Source/dsp/Voice.cpp
 target_include_directories(PhotonDspTest PRIVATE Source)
 target_compile_definitions(PhotonDspTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(PhotonDspTest PRIVATE juce::juce_audio_basics juce::juce_recommended_config_flags)
+
+# Preset headroom test: builds the real processor (same sources as the plugin) as a
+# console app, renders every factory preset and requires peaks <= -6 dBFS at 0 dB boost.
+juce_add_console_app(PhotonPresetTest PRODUCT_NAME "PhotonPresetTest")
+target_sources(PhotonPresetTest PRIVATE Tests/PresetLevelTest.cpp ${PHOTON_SOURCES})
+target_include_directories(PhotonPresetTest PRIVATE Source)
+target_compile_definitions(PhotonPresetTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+target_link_libraries(PhotonPresetTest PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)

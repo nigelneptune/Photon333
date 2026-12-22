@@ -14,10 +14,19 @@ struct Skin
     juce::Colour buttonBody, buttonEdge, ledOn, ledOff;
     juce::Colour oledBg, oledText, oledDim, oledFrame;
     juce::Colour gridBg, gridLine, gridOn, gridAccent, gridSlide, gridPlayhead;
+    // v0.1.2 hardware-look switches
+    bool  machined = false;     // machined silver knobs: knurled skirt, specular highlight
+    bool  engraved = false;     // legends drawn as engravings (shadow + highlight)
+    bool  screws = false;       // rack screws + bevelled faceplate edge
+    int   grainLines = 460;     // brushed-metal streak count
 };
 
-enum SkinId { NeptuneBlue = 0, NeptuneGreen = 1, Classic1997 = 2, Reissue2026 = 3 };
-inline constexpr int kNumSkins = 4;
+enum SkinId { NeptuneBlue = 0, NeptuneGreen = 1, Classic1997 = 2, Reissue2026 = 3, HardwareEdition = 4, NeptuneIce = 5 };
+inline constexpr int kNumSkins = 6;
+
+/** Draws a legend; engraved skins get a cut-into-metal look. */
+void drawLegend (juce::Graphics&, const Skin&, const juce::String& text, juce::Rectangle<float> area,
+                 juce::Justification, juce::Colour colour);
 const Skin& getSkin (int index);
 juce::StringArray skinNames();
 /** Maps a skin index saved by an older version onto the current ordering. */

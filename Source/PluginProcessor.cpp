@@ -24,7 +24,9 @@ struct PhotonProcessor::RawParams
                        *lfoRate, *lfoShape, *lfoDest, *lfoAmt,
                        *run, *hostSync, *tempo, *rate, *length, *swing, *pattern, *trans, *keyTrans,
                        *remixOn, *remixX, *remixY,
-                       *drift, *release, *boost, *limiter, *width, *osMode, *human, *chain;
+                       *drift, *release, *boost, *limiter, *width, *osMode, *human, *chain,
+                       *envMode, *accFltDecay, *preDrive, *rubber, *envPlus, *accPlus, *zeroGlide,
+                       *manAccent, *manSlide;
 };
 
 PhotonProcessor::PhotonProcessor()
@@ -34,7 +36,7 @@ PhotonProcessor::PhotonProcessor()
     for (auto& c : ccMap) c.store (-1);
     paramList = getParameters();
     cacheParams();
-    setCurrentProgram (0);
+    setCurrentProgram (Photon::kDefaultProgram);
     history.clear();
     startTimerHz (60);
 }
@@ -70,6 +72,9 @@ void PhotonProcessor::cacheParams()
     r.drift = r.get (s, pid::oscDrift);     r.release = r.get (s, pid::ampRelease);  r.boost = r.get (s, pid::outBoost);
     r.limiter = r.get (s, pid::outLimiter); r.width = r.get (s, pid::outWidth);      r.osMode = r.get (s, pid::osMode);
     r.human = r.get (s, pid::seqHuman);     r.chain = r.get (s, pid::seqChain);
+    r.envMode = r.get (s, pid::envMode);    r.accFltDecay = r.get (s, pid::accFltDecay); r.preDrive = r.get (s, pid::preDrive);
+    r.rubber = r.get (s, pid::modRubber);   r.envPlus = r.get (s, pid::modEnvPlus);  r.accPlus = r.get (s, pid::modAccPlus);
+    r.zeroGlide = r.get (s, pid::modZeroGlide); r.manAccent = r.get (s, pid::manAccent); r.manSlide = r.get (s, pid::manSlide);
 }
 
 bool PhotonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -132,6 +137,9 @@ void PhotonProcessor::readParams (dsp::VoiceParams& v, SeqSettings& s, int& lfoR
     v.gateMode = i (r.ampShape) == 1; v.bassBoost = i (r.bass) == 1; v.phaseOd = i (r.odType) == 1;
     v.lfoDest = i (r.lfoDest); v.lfoAmt = f (r.lfoAmt);
     v.drift = f (r.drift); v.releaseMs = f (r.release);
+    v.envMode = i (r.envMode); v.accFltDecayMs = f (r.accFltDecay); v.preDrive = f (r.preDrive);
+    v.rubber = f (r.rubber); v.envPlus = f (r.envPlus) > 0.5f; v.accPlus = f (r.accPlus) > 0.5f;
+    v.zeroGlide = f (r.zeroGlide) > 0.5f; v.manAccent = f (r.manAccent) > 0.5f; v.manSlide = f (r.manSlide) > 0.5f;
 
     s.run = f (r.run) > 0.5f; s.hostSync = f (r.hostSync) > 0.5f; s.tempo = f (r.tempo);
     s.swing = f (r.swing); s.rate = i (r.rate); s.length = i (r.length); s.pattern = i (r.pattern) - 1;
@@ -582,6 +590,26 @@ void PhotonProcessor::setStateInformation (const void* data, int size)
     for (auto name : { "PATTERNS", "MIDIMAP", "AB", "IMPORTED" })
         if (auto c = tree.getChildWithName (name); c.isValid()) tree.removeChild (c, nullptr);
     apvts.replaceState (tree);
+
+    auto setReal = [this] (const char* id, float v)
+    {
+        if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v));
+    };
+
+    // Sessions saved before v0.1.2 have no envelope-mode / mod parameters. Give them the
+    // neutral settings and the 777 Blip VCA they were made with (not whatever the
+    // constructor's default preset left behind).
+    if (version.isEmpty() || version == "0.1.0" || version == "0.1.1")
+    {
+        for (auto* id : { pid::accFltDecay, pid::preDrive, pid::modRubber, pid::modEnvPlus,
+                          pid::modAccPlus, pid::modZeroGlide })
+            if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->getDefaultValue());
+        setReal (pid::envMode, 1.f);
+    }
+
+    // Manual Accent / Slide are momentary performance buttons: never restored "held".
+    setReal (pid::manAccent, 0.f);
+    setReal (pid::manSlide, 0.f);
 }
 
 juce::AudioProcessorEditor* PhotonProcessor::createEditor() { return new PhotonEditor (*this); }

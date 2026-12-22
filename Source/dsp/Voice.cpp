@@ -8,22 +8,30 @@ namespace cal
     constexpr float sawCurve        = 0.06f;   // exponential-charge bow of the analog ramp
     constexpr float squareAsymA     = 0.012f;  // duty-cycle offset of the "hollow" square
     constexpr float squareAsymB     = -0.009f; // cores are never perfectly matched
+    constexpr float squarePwTrack   = 0.022f;  // 303-style: pulse narrows slightly as pitch rises
     constexpr float droopHz         = 7.f;     // AC-coupling sag (square tilt)
     constexpr float droopAmount     = 0.35f;
     constexpr float fmOctaves       = 5.f;     // exponential FM depth at full knob
     constexpr float fltOscBOctaves  = 4.f;     // osc B -> cutoff depth at full knob
     constexpr float accentOctaves   = 3.f;     // accent capacitor -> cutoff, full charge
-    constexpr float accentChargeS   = 0.015f;  // accent RC charge time constant
-    constexpr float accentDischS    = 0.22f;   // ...discharge (slower -> consecutive accents stack)
+    constexpr float accentChargeS   = 0.012f;  // accent sweep RC charge at zero resonance ...
+    constexpr float accentChargeRes = 0.085f;  // ... plus this much at full resonance (303: the
+                                               //     resonance pot also sets the sweep smoothing)
+    constexpr float accentDischS    = 0.22f;   // discharge (slower -> consecutive accents stack)
     constexpr float accentEnvBoost  = 0.5f;    // extra env-mod depth on accented steps
-    constexpr float accentFilterT60 = 0.030f;  // manual: accent forces the shortest filter decay
+    constexpr float envPlusMul      = 1.47f;   // Env Mod+  (R131 220k -> 150k)
+    constexpr float accPlusMul      = 2.1f;    // Accent+   (R130 100k -> 47k)
     constexpr float vcaAccentMax    = 1.8f;    // +9.1 dB VCA punch at full Amp Accent
     constexpr float vcaStack        = 0.25f;   // extra VCA from accumulated accent charge
     constexpr float resBase         = 0.60f;   // Res Max at 0 -> loop gain 0.60 * k_crit
     constexpr float resSpan         = 0.45f;   // Res Max at 1 -> 1.05 * k_crit (self-oscillation)
-    constexpr float bassComp        = 0.35f;   // partial resonance pass-band compensation
+    constexpr float resMakeup       = 0.9f;    // pass-band compensation per unit normalised loop gain
     constexpr float knee            = 0.8f;    // pre-filter mixer soft-clip knee
     constexpr float vcaAttackS      = 0.0007f; // declick attack
+    constexpr float fenvAttackS     = 0.0009f; // filter-env attack slew (no cutoff steps / clicks)
+    constexpr float classicVcaT60   = 3.6f;    // 303: VCA decays slowly and is cut by the gate
+    constexpr float minReleaseT60   = 0.014f;  // minimum exponential tail after gate-off
+    constexpr float rubberMaxS      = 0.045f;  // Rubberduck slew at full knob, env amount at minimum
     constexpr float driftCents      = 9.f;     // full-scale analog drift (per oscillator, +/-)
     constexpr float driftTauS       = 0.6f;    // random-walk smoothing
     constexpr float driftHoldS      = 0.35f;   // new drift target every ~0.35 s
@@ -49,7 +57,7 @@ void Voice::prepare (double rate)
     fs = (float) rate;
     const int fast = (int) (0.012f * fs), slow = (int) (0.030f * fs);
     for (auto* s : { &sCutOct, &sRes, &sGain, &sFmBA, &sFmAB, &sFmB, &sOd, &sVol, &sLvlA, &sLvlB,
-                     &sSubA, &sSubB, &sNoise, &sShapeA, &sShapeB, &sHpfOct })
+                     &sSubA, &sSubB, &sNoise, &sShapeA, &sShapeB, &sHpfOct, &sPre })
         s->setLength (fast);
     for (auto* s : { &sSlope, &sBass, &sPhase, &sAmpGate })
         s->setLength (slow);
@@ -61,7 +69,9 @@ void Voice::prepare (double rate)
     accChg   = tauCoef (cal::accentChargeS, fs);
     accDis   = tauCoef (cal::accentDischS, fs);
     ampAtk   = tauCoef (cal::vcaAttackS, fs);
-    ampRel   = decayMul (std::max (0.005f, p.releaseMs * 0.001f), fs);
+    fAtk     = tauCoef (cal::fenvAttackS, fs);
+    ampRelFloor = decayMul (cal::minReleaseT60, fs);
+    ampRel   = std::max (ampRelFloor, decayMul (p.releaseMs * 0.001f, fs));
     gateCoef = tauCoef (0.0015f, fs);
     driftCoef = tauCoef (cal::driftTauS, fs);
     reset();
@@ -72,16 +82,25 @@ void Voice::reset()
     phA = phB = 0.f; lastA = lastB = 0.f; subStateA = subStateB = 1.f;
     droopA.reset(); droopB.reset(); bassLP.reset(); hpf.reset(); dc.reset();
     lp3.reset(); lp7.reset();
-    ampEnv = gateEnv = fEnv = pEnv = accentCap = vcaAccent = vcaAccentSm = 0.f;
+    ampEnv = gateEnv = fEnv = pEnv = accentCap = vcaAccent = vcaAccentSm = rubberState = 0.f;
     driftA = driftB = driftTgtA = driftTgtB = 0.f; driftCountdown = 0;
-    gate = accented = attacking = gliding = false;
+    gate = accented = attacking = fAttacking = gliding = false;
     accentScale = 1.f;
 
     setParams (p);
     for (auto* s : { &sCutOct, &sRes, &sGain, &sFmBA, &sFmAB, &sFmB, &sOd, &sVol, &sLvlA, &sLvlB,
-                     &sSubA, &sSubB, &sNoise, &sShapeA, &sShapeB, &sSlope, &sHpfOct, &sBass, &sPhase, &sAmpGate })
+                     &sSubA, &sSubB, &sNoise, &sShapeA, &sShapeB, &sSlope, &sHpfOct, &sBass, &sPhase, &sAmpGate, &sPre })
         s->snap (s->target);
     refreshCoefficients();
+}
+
+/** VCA decay per note: 303 Classic holds (slow fixed decay, the gate ends the note);
+    777 Blip uses the Accent/Main decay knobs. Accented blips are no longer choked down
+    to the Accent Decay alone: they keep half of the Main Decay as well. */
+static float ampDecayT60 (const VoiceParams& p, bool accent) noexcept
+{
+    if (p.envMode == 0) return cal::classicVcaT60;
+    return (accent ? p.accDecayMs + 0.5f * p.mainDecayMs : p.accDecayMs + p.mainDecayMs) * 0.001f;
 }
 
 void Voice::setParams (const VoiceParams& np) noexcept
@@ -94,6 +113,7 @@ void Voice::setParams (const VoiceParams& np) noexcept
     sFmAB.set (p.pmAmtAB * p.pmAmtAB);
     sFmB.set (p.fmAmtB * p.fmAmtB);
     sOd.set (p.overdrive);
+    sPre.set (p.preDrive);
     sVol.set (dbToGain (p.volumeDb));
     sLvlA.set (p.oscALevel); sLvlB.set (p.oscBLevel);
     sSubA.set (p.oscASub);   sSubB.set (p.oscBSub);
@@ -108,19 +128,31 @@ void Voice::setParams (const VoiceParams& np) noexcept
     // RC glide: the knob is the ~95 % arrival time (3 time constants).
     glideCoef = tauCoef (p.glideMs * 0.001f / 3.f, fs);
     pEnvMul   = decayMul (p.pmDecayMs * 0.001f, fs);
-    ampRel    = decayMul (std::max (0.005f, p.releaseMs * 0.001f), fs);
-    if (! accented) fEnvMul = decayMul (p.fenvDecayMs * 0.001f, fs);
-    // Manual: accented notes use Accent Decay only; normal notes Accent + Main decay.
-    ampMul = decayMul ((accented ? p.accDecayMs : p.accDecayMs + p.mainDecayMs) * 0.001f, fs);
+    ampRel    = std::max (ampRelFloor, decayMul (p.releaseMs * 0.001f, fs));
+    fEnvMul   = decayMul ((accented ? p.accFltDecayMs : p.fenvDecayMs) * 0.001f, fs);
+    ampMul    = decayMul (ampDecayT60 (p, accented), fs);
 }
 
 void Voice::refreshCoefficients() noexcept
 {
     hpf.set (std::exp2 (sHpfOct.cur), fs);
+
+    // 303 accent sweep: the resonance pot is ganged with the accent smoothing, so at high
+    // resonance consecutive accents swell ("wow") instead of snapping.
+    const float resN = std::clamp (sRes.cur, 0.f, 1.05f);
+    accChg = tauCoef (cal::accentChargeS + cal::accentChargeRes * resN, fs);
+
+    // Rubberduck: a capacitor on the ENV MOD wiper. Its slew is longest with the env-mod
+    // pot low (high source resistance) and fades as the pot is turned up.
+    const float envN = std::clamp (p.fenvAmtOct / 6.f, 0.f, 1.f);
+    rubberCoef = p.rubber > 0.f ? tauCoef (0.0002f + p.rubber * cal::rubberMaxS * (1.f - 0.75f * envN), fs) : 1.f;
 }
 
 void Voice::noteOn (int note, bool accent, bool slide, float accentAmt) noexcept
 {
+    accent = accent || p.manAccent;                // MANUAL ACCENT button (held)
+    slide  = slide  || p.manSlide;                 // MANUAL SLIDE button (held)
+
     targetNote  = (float) note;
     accented    = accent;
     accentScale = std::clamp (accentAmt, 0.f, 1.f);
@@ -128,19 +160,22 @@ void Voice::noteOn (int note, bool accent, bool slide, float accentAmt) noexcept
 
     if (slide && gate)
     {
-        gliding = true;                          // legato: no envelope retrigger
+        // Legato: envelopes and the accent capacitor carry on untouched, so a slid or
+        // overlapping line keeps screaming instead of re-plucking every step.
+        gliding = ! p.zeroGlide;
+        if (p.zeroGlide) curNote = targetNote;     // ZERO GLIDE: legato jump, 100 % gate
     }
     else
     {
         gliding = false;
         curNote = targetNote;
-        fEnv = 1.f;
+        fAttacking = true;                         // fast slewed attack, then exponential RC decay
         pEnv = 1.f;
         attacking = true;
     }
 
-    fEnvMul = accent ? decayMul (cal::accentFilterT60, fs) : decayMul (p.fenvDecayMs * 0.001f, fs);
-    ampMul  = decayMul ((accent ? p.accDecayMs : p.accDecayMs + p.mainDecayMs) * 0.001f, fs);
+    fEnvMul = decayMul ((accent ? p.accFltDecayMs : p.fenvDecayMs) * 0.001f, fs);
+    ampMul  = decayMul (ampDecayT60 (p, accent), fs);
     gate = true;
 }
 
@@ -206,9 +241,11 @@ void Voice::render (float* out, int n) noexcept
         // ---- oscillators ----------------------------------------------------
         const float shapeA = std::clamp (sShapeA.next() + lfoShape, 0.f, 1.f);
         const float shapeB = std::clamp (sShapeB.next() + lfoShape, 0.f, 1.f);
+        const float pwA = cal::squareAsymA - cal::squarePwTrack * std::clamp ((noteA - 48.f) / 36.f, -1.f, 1.f);
+        const float pwB = cal::squareAsymB - cal::squarePwTrack * std::clamp ((noteB - 48.f) / 36.f, -1.f, 1.f);
 
-        float a = oscWave (phA, incA, shapeA, cal::squareAsymA);
-        float b = oscWave (phB, incB, shapeB, cal::squareAsymB);
+        float a = oscWave (phA, incA, shapeA, pwA);
+        float b = oscWave (phB, incB, shapeB, pwB);
         a -= cal::droopAmount * droopA.process (a);
         b -= cal::droopAmount * droopB.process (b);
 
@@ -227,26 +264,52 @@ void Voice::render (float* out, int n) noexcept
         if (phA >= 1.f)
         {
             phA -= 1.f; subStateA = -subStateA;
-            if (p.sync) phB = phA * (incB / incA);   // hard sync A -> B (edge softened by 4x OS)
+            if (p.sync) phB = phA * (incB / incA);   // hard sync A -> B (edge softened by oversampling)
         }
         phB += incB;
         if (phB >= 1.f) { phB -= 1.f; subStateB = -subStateB; }
 
-        // ---- pre-filter mixer with soft knee ----------------------------------
+        // ---- pre-filter mixer, Devilfish pre-drive, soft knee --------------------
         float mix = a * sLvlA.next() + 0.8f * subA * sSubA.next()
                   + b * sLvlB.next() + 0.8f * subB * sSubB.next()
                   + 0.7f * rng.bipolar() * sNoise.next();
-        mix = softKnee (0.6f * mix * dbToGain (sGain.next()));
+        mix *= 0.6f * dbToGain (sGain.next());
+
+        const float pd = sPre.next();
+        if (pd > 1.0e-4f)
+        {
+            // Asymmetric transistor-style clipping into the filter: the saw "bites"
+            // and resonance rides on top of a dense, compressed input.
+            const float g = 1.f + 12.f * pd * pd;
+            const float x = mix * g;
+            const float sat = x >= 0.f ? fastTanh (x) : 0.9f * fastTanh (1.1f * x);
+            mix += std::min (1.f, pd * 8.f) * (sat * (1.f + 0.6f * pd) - mix);
+        }
+        mix = softKnee (mix);
 
         // ---- envelopes & accent capacitor --------------------------------------
-        fEnv *= fEnvMul;
+        if (fAttacking)
+        {
+            fEnv += (1.02f - fEnv) * fAtk;
+            if (fEnv >= 1.f) { fEnv = 1.f; fAttacking = false; }
+        }
+        else
+        {
+            fEnv *= fEnvMul;                         // exponential RC discharge, never a hard cut
+        }
+
+        const float accMul = p.accPlus ? cal::accPlusMul : 1.f;
         const float accDrive = accented ? fEnv * p.fltAccent * accentScale : 0.f;
         accentCap += (accDrive - accentCap) * (accDrive > accentCap ? accChg : accDis);
 
         // ---- filter cutoff (octave domain) --------------------------------------
+        const float envCv = p.fenvAmtOct * (p.envPlus ? cal::envPlusMul : 1.f) * fEnv
+                          * (accented ? 1.f + cal::accentEnvBoost * p.fltAccent * accMul : 1.f);
+        rubberState += (envCv - rubberState) * rubberCoef;
+
         float cutOct = sCutOct.next()
-                     + p.fenvAmtOct * fEnv * (accented ? 1.f + cal::accentEnvBoost * p.fltAccent : 1.f)
-                     + accentCap * cal::accentOctaves
+                     + rubberState
+                     + accentCap * cal::accentOctaves * accMul
                      + sFmB.next() * cal::fltOscBOctaves * modWave (phB, p.fmShapeB)
                      + (p.lfoDest == 0 ? lfo * p.lfoAmt * 3.f : 0.f);
 
@@ -258,15 +321,15 @@ void Voice::render (float* out, int n) noexcept
         lastFc = fc;
 
         const float res = sRes.next();
-        const float y3 = lp3.process (mix, fc, res, fs, cal::bassComp);
-        const float y7 = lp7.process (mix, fc, res, fs, cal::bassComp);
+        const float y3 = lp3.process (mix, fc, res, fs, cal::resMakeup);
+        const float y7 = lp7.process (mix, fc, res, fs, cal::resMakeup);
         const float xf = sSlope.next();
         float y = y3 + xf * (y7 - y3);
 
         // ---- bass response ----------------------------------------------------
         y += sBass.next() * bassLP.process (y);
 
-        // ---- post-filter overdrive (asymmetric diode / phase-fold) ------------
+        // ---- post-filter overdrive (asymmetric diode / phase-fold), before the VCA --
         const float od = sOd.next();
         const float ph = sPhase.next();
         if (od > 1.0e-4f)
@@ -289,7 +352,9 @@ void Voice::render (float* out, int n) noexcept
         {
             ampEnv *= gate ? ampMul : ampRel;
         }
-        gateEnv += ((gate ? 1.f : 0.f) - gateEnv) * gateCoef;
+        // Gate shape: fast rise, but the fall uses the same exponential release tail.
+        if (gate) gateEnv += (1.f - gateEnv) * gateCoef;
+        else      gateEnv *= ampRel;
         vcaAccentSm += (vcaAccent - vcaAccentSm) * gateCoef;
 
         const float env = ampEnv + sAmpGate.next() * (gateEnv - ampEnv);
@@ -300,9 +365,10 @@ void Voice::render (float* out, int n) noexcept
         y = hpf.process (y);
         y = dc.process (y) * sVol.next();
 
-        if (! isSane (y) || ! lp3.sane() || ! lp7.sane())
+        if (! isSane (y) || ! lp3.sane() || ! lp7.sane() || ! std::isfinite (rubberState))
         {
             lp3.reset(); lp7.reset(); hpf.reset(); dc.reset(); bassLP.reset();
+            rubberState = 0.f;
             y = 0.f;
         }
         out[i] = std::clamp (y, -4.f, 4.f);

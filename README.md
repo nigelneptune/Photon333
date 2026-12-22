@@ -1,4 +1,4 @@
-# Neptune Photon 333 (v0.1.1)
+# Neptune Photon 333 (v0.1.2)
 
 **Neptune Precision AudioWare · Planet Neptune Enterprises**
 
@@ -8,6 +8,20 @@ and left-to-right workflow are modelled on the Future Retro FR-777 (2026 reissue
 777 players find every control where their hands expect it. It contains no Future Retro
 code, firmware, samples or artwork. "FR-777" and "Future Retro" are trademarks of their
 owner, and the names appear here only to describe compatibility of workflow.
+
+## Envelopes, accent and mods (v0.1.2)
+
+* **Envelope Mode**: *303* (default) holds the VCA while the gate is open with a slow
+  exponential sag, so tied and slid lines sing; *Blip* is the 777's short analog blip,
+  set by Accent Decay + Main Decay. Both end every note with an exponential tail (no cliff).
+* **Legato / slide** never retriggers the filter envelope, the VCA or the accent sweep, so
+  cranked drive and resonance give a sustained scream instead of repeated plucks.
+* **Accent** stacks on the sweep capacitor (charge time grows with Resonance, like the
+  original circuit) and boosts the filter sweep without choking the VCA.
+  **Acc Flt Decay** sets the accented filter decay (303: about 200 ms).
+* **777 / 303 MODS** row, after the published hardware mods (see `docs/MODS.md`):
+  Env Mod+, Accent+, Rubberduck, Pre Drive (pre-filter overdrive), Zero Glide.
+  **PERFORMANCE**: hold MAN ACCENT / MAN SLIDE to force accent or slide on the next notes.
 
 ## Signal flow
 
@@ -63,8 +77,14 @@ saved in the session. Right-click the panel background (or press **MENU**) for:
 2. *Neptune Green*: brushed green with high-contrast legends and a matching OLED.
 3. *Classic 1997*: grey/silver.
 4. *2026 Reissue*: matte black with white/amber.
+5. *Hardware Edition*: anodised graphite/slate faceplate with horizontal grain, engraved
+   legends, machined silver knobs (knurled skirt, specular cap, pointer line), tactile switches.
+6. *Neptune Ice*: light brushed aluminium, ink legends, ice-blue accents.
 
-Hover any control for its exact value and unit.
+Hover any control for its exact value and unit. **Double-click the value readout** under a knob
+to type an exact value: units are optional (`2.5k`, `1.2 s`, `85%`), values are clamped,
+choices match case-insensitively (`saw`, `16` or `1/16`). Enter sets it, Esc cancels, and
+keyboard focus goes straight back to the DAW.
 
 ## Sequencer
 
@@ -93,15 +113,19 @@ Loading a pattern copies it into the current slot, so factory content is never m
 
 All IDs are in `Source/Parameters.h` and are identical across VST3/AU. **Never rename one.**
 v0.1.1 only *appended* IDs: `osc_drift amp_release out_boost out_limiter out_width os_mode
-seq_humanize seq_chain rnd_scale rnd_root rnd_density`.
+seq_humanize seq_chain rnd_scale rnd_root rnd_density`. v0.1.2 appended `env_mode acc_fltDecay
+pre_drive mod_rubber mod_envPlus mod_accPlus mod_zeroGlide man_accent man_slide`.
 
 The saved state is the APVTS tree plus these children: `PATTERNS`, `MIDIMAP`, `AB` and
 `IMPORTED`, and the properties `skin`, `editorScale` and `version`. v0.1.0 sessions load
-unchanged, and their skin choice is migrated.
+unchanged, and their skin choice is migrated. Sessions saved before v0.1.2 load in **777 Blip**
+envelope mode with every mod off, so they keep sounding as they did.
 
 ## Factory presets
 
-All presets ship at 0 dB Output Boost.
+All presets ship at 0 dB Output Boost and peak at or below **-6 dBFS** (checked in CI by
+`PhotonPresetTest`), leaving hardware-style headroom. The +6 / +12 dB boosts stay in the menu.
+The default sound on first load is **11 Creamy Blip**.
 1. Dry Saw Pillar
 2. Dry Square Pillar
 3. Classic 303 Rain
@@ -112,6 +136,14 @@ All presets ship at 0 dB Output Boost.
 8. Hard Sync Screamer
 9. Liquid Slide Lead
 10. Percussive Zap
+11. Creamy Blip (default)
+12. Creamy Blip Deep
+13. Creamy Blip Rolling
+14. Creamy Blip Accent Swell (Accent+)
+15. Creamy Blip Rubberduck
+16. Creamy Blip 7-Pole
+17. Creamy Blip Squelch Drive (pre-filter drive)
+18. Creamy Blip Sub Pluck
 
 The two *Pillar* presets are dry, mono (0 % width) reference tones: one held C2 note over
 16 tied steps. Patterns are written in a small text DSL in `Source/Presets.cpp`, for
@@ -149,7 +181,7 @@ and `auval -strict` on macOS, then uploads the plugins as workflow artefacts.
 
 Codes: manufacturer `Nptn`, plugin `Ph33`, bundle `com.planetneptune.photon333`.
 
-## Known limitations (v0.1.1)
+## Known limitations (v0.1.2)
 
 * There is no external audio or CV input yet; it needs a sidechain bus.
 * FR-777 **song** dumps are detected but not imported.

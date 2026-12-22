@@ -94,13 +94,24 @@ namespace pid
     inline constexpr const char* rndScale   = "rnd_scale";
     inline constexpr const char* rndRoot    = "rnd_root";
     inline constexpr const char* rndDensity = "rnd_density";
+
+    // --- v0.1.2: envelope character + classic 777/303 mods ---------------------
+    inline constexpr const char* envMode     = "env_mode";      // 303 Classic / 777 Blip
+    inline constexpr const char* accFltDecay = "acc_fltDecay";  // ms, filter decay on accented notes
+    inline constexpr const char* preDrive    = "pre_drive";     // Devilfish pre-filter overdrive
+    inline constexpr const char* modRubber   = "mod_rubber";    // Rubberduck env-mod slew
+    inline constexpr const char* modEnvPlus  = "mod_envPlus";   // Env Mod+ (x1.47)
+    inline constexpr const char* modAccPlus  = "mod_accPlus";   // Accent+ (x2.1)
+    inline constexpr const char* modZeroGlide= "mod_zeroGlide"; // slides jump, no glide
+    inline constexpr const char* manAccent   = "man_accent";    // momentary manual accent
+    inline constexpr const char* manSlide    = "man_slide";     // momentary manual slide
 }
 
 namespace Photon
 {
     inline constexpr int kNumPatterns = 16;
     inline constexpr int kMaxSteps    = 64;
-    inline constexpr const char* kVersion = "0.1.1";
+    inline constexpr const char* kVersion = "0.1.2";
 
     /** Scales offered by RND (index = rnd_scale value). Semitone masks. */
     juce::StringArray rndScaleNames();

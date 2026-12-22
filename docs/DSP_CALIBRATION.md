@@ -154,3 +154,38 @@ Continuous controls are linearly smoothed over 12 ms (cutoff in the octave domai
 
 Reported latency = `round(Oversampling::getLatencyInSamples())`, using the integer-latency
 option, so the host's plugin delay compensation is exact.
+
+## v0.1.2 additions
+
+### Demo-audio measurements (grade [D]: measured from the 777 demo recordings)
+Measured from the FR-777 demo tracks on the mod page, decoded to WAV and analysed with
+short-window RMS and spectral centroid. They are mastered mixes, so treat these numbers
+as shape targets, not absolutes.
+
+| Observation | Value | Used for |
+|---|---|---|
+| Short gated notes: level drop after attack | ~12 dB at 40–55 ms, then a smooth fade (no cliff) | Blip decay range, `minReleaseT60` |
+| Long notes: fall time | ~700 ms to -24 dB (exponential, tau ~260 ms) | Creamy Blip decay settings |
+| Brightness sweep | centroid ~1.8 kHz → ~1.1 kHz over ~150 ms | filter-envelope decay, `accFltDecay` default |
+| Mastered peak / crest | ~-1 dBFS peak, ~15 dB crest | raw synth target ≤ -6 dBFS before mastering |
+
+### New constants (`namespace cal` in `Voice.cpp`)
+
+| Constant | Value | Grade | Notes |
+|---|---|---|---|
+| `classicVcaT60` | 3.6 s | [E] | 303 mode: slow VCA sag while gated |
+| `minReleaseT60` | 14 ms | [D][E] | Smallest gate-off tail: smooth, never a cliff |
+| `fenvAttackS` | 0.9 ms | [E] | Slewed filter-envelope attack (removes click) |
+| `accentChargeS` / `accentChargeRes` | 12 ms + 85 ms·res | [E] | Accent capacitor charge time grows with resonance |
+| `accentDischS` | 220 ms | [E] | Accent capacitor discharge; consecutive accents stack |
+| `envPlusMul` | 1.47 | [T] | 220k / 150k |
+| `accPlusMul` | 2.1 | [T] | 100k / 47k |
+| `resMakeup` | 0.9 | [E] | Output make-up `1 + 0.9·res` (was up to +11 dB) |
+| `squarePwTrack` | 0.022 | [E] | Square pulse width narrows with pitch |
+| `rubberMaxS` | 45 ms | [E] | Rubberduck slew, scaled by `(1 - 0.75·envAmount)` |
+
+### Headroom policy
+Photon behaves like a hardware instrument: factory presets peak at or below **-6 dBFS** at
+0 dB Output Boost (enforced by `PhotonPresetTest` in CI). The safety limiter ceiling is
+-1 dBFS and exists only to catch accidents; presets are not levelled into it. The +6 / +12 dB
+boosts are explicit user choices.

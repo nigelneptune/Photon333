@@ -63,7 +63,54 @@ static std::array<Skin, kNumSkins> makeSkins()
     r.oledBg = Colour (0xff050505); r.oledText = Colour (0xfff3f3f3); r.oledDim = Colour (0xff4a4a4a); r.oledFrame = Colour (0xffffb43a);
     r.gridBg = Colour (0xff17181a); r.gridLine = Colour (0xff3a3b3f); r.gridOn = Colour (0xfff3f3f3);
     r.gridAccent = Colour (0xffffb43a); r.gridSlide = Colour (0xff7ec8ff); r.gridPlayhead = Colour (0x40ffffff);
+
+    // 5. Hardware Edition — anodised graphite / slate-blue faceplate, engraved legends,
+    //    machined silver knobs, bevelled tactile switches: a studio unit on screen.
+    auto& h = s[4];
+    h.name = "Hardware Edition";
+    h.panelTop = Colour (0xff3a4452); h.panelBottom = Colour (0xff232a34); h.brushStreak = Colour (0x0dffffff); h.brushed = true;
+    h.legend = Colour (0xffdfe6ee); h.legendDim = Colour (0xff9aa7b6);
+    h.sectionBar = Colour (0xffb9c4d0); h.sectionText = Colour (0xff1a2029);
+    h.knobBody = Colour (0xff8e959e); h.knobRim = Colour (0xffe9edf1); h.knobCap = Colour (0xffc9ced4);
+    h.knobPointer = Colour (0xff15191f); h.knobArc = Colour (0xffff8a3d);
+    h.buttonBody = Colour (0xff2b313a); h.buttonEdge = Colour (0xff0b0e12);
+    h.ledOn = Colour (0xffff6a2a); h.ledOff = Colour (0xff3a2219);
+    h.oledBg = Colour (0xff050807); h.oledText = Colour (0xffffb15a); h.oledDim = Colour (0xff5a3a1c); h.oledFrame = Colour (0xff12161b);
+    h.gridBg = Colour (0xff161b22); h.gridLine = Colour (0xff36404c); h.gridOn = Colour (0xffffd29a);
+    h.gridAccent = Colour (0xffff6a2a); h.gridSlide = Colour (0xff8fc8ff); h.gridPlayhead = Colour (0x40ffffff);
+    h.machined = true; h.engraved = true; h.screws = true; h.grainLines = 1400;
+
+    // 6. Neptune Ice — light brushed aluminium, ink legends, ice-blue accents.
+    auto& ice = s[5];
+    ice.name = "Neptune Ice";
+    ice.panelTop = Colour (0xffe4e9ee); ice.panelBottom = Colour (0xffbfc8d1); ice.brushStreak = Colour (0x18ffffff); ice.brushed = true;
+    ice.legend = Colour (0xff17212c); ice.legendDim = Colour (0xff4a5866);
+    ice.sectionBar = Colour (0xff1d2b3a); ice.sectionText = Colour (0xffeaf3fb);
+    ice.knobBody = Colour (0xff1a2230); ice.knobRim = Colour (0xff5a6b80); ice.knobCap = Colour (0xff2a3546);
+    ice.knobPointer = Colour (0xffffffff); ice.knobArc = Colour (0xff2fa8ff);
+    ice.buttonBody = Colour (0xfff4f7fa); ice.buttonEdge = Colour (0xff5d6b79);
+    ice.ledOn = Colour (0xff2fa8ff); ice.ledOff = Colour (0xff9fb0c2);
+    ice.oledBg = Colour (0xff04101c); ice.oledText = Colour (0xff9fdcff); ice.oledDim = Colour (0xff24506e); ice.oledFrame = Colour (0xff4a5866);
+    ice.gridBg = Colour (0xff0d1a28); ice.gridLine = Colour (0xff2b4560); ice.gridOn = Colour (0xff9fdcff);
+    ice.gridAccent = Colour (0xffffb02e); ice.gridSlide = Colour (0xffb99cff); ice.gridPlayhead = Colour (0x55ffffff);
+    ice.engraved = true; ice.grainLines = 900;
     return s;
+}
+
+void drawLegend (juce::Graphics& g, const Skin& s, const juce::String& text, juce::Rectangle<float> area,
+                 juce::Justification just, juce::Colour colour)
+{
+    if (s.engraved)
+    {
+        // Cut into the metal: dark lip above-left, catch-light below-right.
+        const bool light = s.panelTop.getPerceivedBrightness() > 0.5f;
+        g.setColour ((light ? juce::Colours::white : juce::Colours::black).withAlpha (light ? 0.7f : 0.55f));
+        g.drawText (text, area.translated (0.f, 1.f), just, false);
+        g.setColour ((light ? juce::Colours::black : juce::Colours::white).withAlpha (0.18f));
+        g.drawText (text, area.translated (0.f, -0.7f), just, false);
+    }
+    g.setColour (colour);
+    g.drawText (text, area, just, false);
 }
 
 const Skin& getSkin (int index)
@@ -72,7 +119,7 @@ const Skin& getSkin (int index)
     return skins[(size_t) juce::jlimit (0, kNumSkins - 1, index)];
 }
 
-juce::StringArray skinNames() { return { "Neptune Blue", "Neptune Green", "Classic 1997", "2026 Reissue" }; }
+juce::StringArray skinNames() { return { "Neptune Blue", "Neptune Green", "Classic 1997", "2026 Reissue", "Hardware Edition", "Neptune Ice" }; }
 
 int migrateSkinIndex (int savedIndex, const juce::String& savedVersion)
 {
@@ -143,6 +190,55 @@ void SkinLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     g.setColour (s.knobArc.withAlpha (0.9f));
     g.strokePath (arc, juce::PathStrokeType (d * 0.035f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+    if (s.machined)
+    {
+        // Machined aluminium: shadow, fine-knurled skirt, brushed cap with a radial
+        // specular highlight and an engraved pointer line.
+        auto body = r.reduced (d * 0.12f);
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillEllipse (body.translated (0.f, d * 0.035f).expanded (d * 0.01f));
+
+        g.setGradientFill (juce::ColourGradient (s.knobRim, body.getX(), body.getY(), s.knobBody.darker (0.35f),
+                                                 body.getRight(), body.getBottom(), false));
+        g.fillEllipse (body);
+        const int teeth = 48;
+        for (int i = 0; i < teeth; ++i)
+        {
+            const float a = juce::MathConstants<float>::twoPi * (float) i / (float) teeth + angle;
+            const float lit = 0.5f + 0.5f * std::cos (a + 0.8f);               // light from upper-left
+            g.setColour ((i % 2 ? juce::Colours::black : juce::Colours::white).withAlpha (0.10f + 0.18f * lit));
+            g.drawLine ({ c.getPointOnCircumference (body.getWidth() * 0.5f, a),
+                          c.getPointOnCircumference (body.getWidth() * 0.41f, a) }, 1.1f);
+        }
+
+        auto cap = body.reduced (body.getWidth() * 0.1f);
+        g.setGradientFill (juce::ColourGradient (s.knobCap.brighter (0.35f), cap.getX(), cap.getY(),
+                                                 s.knobCap.darker (0.45f), cap.getRight(), cap.getBottom(), false));
+        g.fillEllipse (cap);
+        // concentric lathe rings
+        for (float k = 0.25f; k < 0.95f; k += 0.14f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            g.drawEllipse (cap.withSizeKeepingCentre (cap.getWidth() * k, cap.getHeight() * k), 0.8f);
+        }
+        // specular hot-spot
+        juce::ColourGradient spec (juce::Colours::white.withAlpha (0.55f), cap.getX() + cap.getWidth() * 0.32f, cap.getY() + cap.getHeight() * 0.28f,
+                                   juce::Colours::white.withAlpha (0.f), cap.getX() + cap.getWidth() * 0.32f, cap.getY() + cap.getHeight() * 0.85f, true);
+        g.setGradientFill (spec);
+        g.fillEllipse (cap);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.drawEllipse (cap, 1.f);
+
+        // engraved pointer (dark groove + light lip)
+        const auto p0 = c.getPointOnCircumference (cap.getWidth() * 0.08f, angle);
+        const auto p1 = c.getPointOnCircumference (body.getWidth() * 0.47f, angle);
+        g.setColour (juce::Colours::white.withAlpha (0.45f));
+        g.drawLine ({ p0.translated (0.7f, 0.7f), p1.translated (0.7f, 0.7f) }, d * 0.045f);
+        g.setColour (s.knobPointer);
+        g.drawLine ({ p0, p1 }, d * 0.045f);
+        return;
+    }
+
     // knurled body
     auto body = r.reduced (d * 0.14f);
     g.setGradientFill (juce::ColourGradient (s.knobRim, body.getTopLeft(), s.knobBody, body.getBottomRight(), false));
@@ -175,6 +271,14 @@ void SkinLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
     if (down) col = col.darker (0.25f); else if (over) col = col.brighter (0.08f);
     g.setGradientFill (juce::ColourGradient (col.brighter (0.15f), face.getTopLeft(), col.darker (0.2f), face.getBottomLeft(), false));
     g.fillRoundedRectangle (face, 2.f);
+    if (s.machined)
+    {
+        // tactile cap: top bevel catch-light, bottom shadow, travel when pressed
+        g.setColour (juce::Colours::white.withAlpha (down ? 0.05f : 0.16f));
+        g.drawLine (face.getX() + 3.f, face.getY() + 1.f, face.getRight() - 3.f, face.getY() + 1.f, 1.2f);
+        g.setColour (juce::Colours::black.withAlpha (down ? 0.15f : 0.4f));
+        g.drawLine (face.getX() + 3.f, face.getBottom() - 1.f, face.getRight() - 3.f, face.getBottom() - 1.f, 1.5f);
+    }
 
     // LED window
     const bool on = b.getToggleState();
