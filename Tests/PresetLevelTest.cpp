@@ -31,10 +31,10 @@ int main()
     {
         PhotonProcessor proc;
         proc.setCurrentProgram (i);
-        setParam (proc, Photon::pid::seqSync, 0.f);
-        setParam (proc, Photon::pid::seqRun, 1.f);
-        setParam (proc, Photon::pid::outBoost, 0.f);
-        setParam (proc, Photon::pid::outLimiter, 0.f);
+        setParam (proc, pid::seqSync, 0.f);
+        setParam (proc, pid::seqRun, 1.f);
+        setParam (proc, pid::outBoost, 0.f);
+        setParam (proc, pid::outLimiter, 0.f);
         proc.setPlayConfigDetails (0, 2, sr, block);
         proc.prepareToPlay (sr, block);
 
@@ -63,7 +63,7 @@ int main()
         const bool fine = pkDb <= maxPeakDb && pkDb >= minPeakDb;
         std::printf ("%s %-32s peak %6.1f dBFS  rms %6.1f dBFS  (suggest volume %+5.1f dB)\n",
                      fine ? "ok  " : "FAIL", proc.getProgramName (i).toRawUTF8(), pkDb, rmsDb,
-                     proc.apvts.getRawParameterValue (Photon::pid::volume)->load() + (-7.0f - pkDb));
+                     proc.apvts.getRawParameterValue (pid::volume)->load() + (-7.0f - pkDb));
         ok &= fine;
     }
     std::printf (ok ? "\nALL PRESETS HAVE HEADROOM\n" : "\nPRESET HEADROOM CHECK FAILED\n");
