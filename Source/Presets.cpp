@@ -44,13 +44,13 @@ const std::vector<FactoryPreset>& factoryPresets()
           "A1 A1a A2s E2 A1 G1a A1s A2 C2a A1 D#2s E2 A1 ~ G2as A1" },
 
         { "04 Squelch Walk",
-          { { pid::fltCutoff, 360.f }, { pid::fltRes, 0.85f }, { pid::fltResMax, 0.92f }, { pid::fenvAmt, 3.4f },
+          { { pid::volume, -9.5f }, { pid::fltCutoff, 360.f }, { pid::fltRes, 0.85f }, { pid::fltResMax, 0.92f }, { pid::fenvAmt, 3.4f },
             { pid::fenvDecay, 220.f }, { pid::fltAccent, 0.8f }, { pid::seqSwing, 56.f }, { pid::overdrive, 0.2f },
             { pid::accDecay, 120.f }, { pid::mainDecay, 200.f }, { pid::seqTempo, 128.f } },
           "C2 C2a C3 C2 D#2s F2 C2a C2 G2s G#2 C2 C3a C2 A#1s C2 C2a" },
 
         { "05 7-Pole Sub Anchor",
-          { { pid::envMode, 1 }, { pid::fltSlope, 1 }, { pid::fltCutoff, 220.f }, { pid::fltRes, 0.40f }, { pid::oscASub, 0.65f },
+          { { pid::volume, -14.f }, { pid::envMode, 1 }, { pid::fltSlope, 1 }, { pid::fltCutoff, 220.f }, { pid::fltRes, 0.40f }, { pid::oscASub, 0.65f },
             { pid::oscAShape, 0.3f }, { pid::fenvAmt, 1.6f }, { pid::fenvDecay, 400.f }, { pid::mainDecay, 600.f },
             { pid::accDecay, 200.f }, { pid::bassBoost, 1 }, { pid::ampRelease, 80.f }, { pid::seqTempo, 124.f } },
           "E1a ~ - E1 - - E1s G1 E1a ~ - D1 - E1 ~ -" },
@@ -71,7 +71,7 @@ const std::vector<FactoryPreset>& factoryPresets()
         { "08 Hard Sync Screamer",
           { { pid::envMode, 1 }, { pid::hardSync, 1 }, { pid::oscALevel, 0.3f }, { pid::oscBLevel, 0.8f }, { pid::oscBPitch, 12.f },
             { pid::pmEnvAmt, 24.f }, { pid::pmDecay, 300.f }, { pid::fltCutoff, 1800.f }, { pid::fltRes, 0.55f },
-            { pid::fltGain, 4.f }, { pid::overdrive, 0.4f }, { pid::volume, -12.f }, { pid::mainDecay, 400.f },
+            { pid::fltGain, 4.f }, { pid::overdrive, 0.4f }, { pid::volume, -17.f }, { pid::mainDecay, 400.f },
             { pid::glideTime, 90.f }, { pid::seqTempo, 132.f } },
           "A2a C3s D3 E3 - A2 G3as E3 D3 C3a ~ A2 - E3s G3 A3a" },
 
@@ -97,28 +97,28 @@ const std::vector<FactoryPreset>& factoryPresets()
             { pid::fltSlope, 0 }, { pid::fltCutoff, 300.f }, { pid::fltRes, 0.50f }, { pid::fltResMax, 0.85f },
             { pid::fenvAmt, 4.6f }, { pid::fenvDecay, 420.f }, { pid::fltAccent, 0.55f }, { pid::accFltDecay, 220.f },
             { pid::accDecay, 180.f }, { pid::mainDecay, 420.f }, { pid::ampRelease, 60.f }, { pid::ampAccent, 0.45f },
-            { pid::bassBoost, 1 }, { pid::glideTime, 65.f }, { pid::volume, -11.f }, { pid::seqTempo, 124.f } },
+            { pid::bassBoost, 1 }, { pid::glideTime, 65.f }, { pid::volume, -3.f }, { pid::seqTempo, 124.f } },
           "A1 - A1a A2 - A1 G1s A1 - A1a C2 - A1 A1 E2s A1" },
 
         { "12 Creamy Blip Deep",
           { { pid::envMode, 1 }, { pid::oscAShape, 0.0f }, { pid::oscASub, 0.25f }, { pid::oscDrift, 0.2f },
             { pid::fltCutoff, 240.f }, { pid::fltRes, 0.42f }, { pid::fenvAmt, 4.9f }, { pid::fenvDecay, 380.f },
             { pid::fltAccent, 0.5f }, { pid::accDecay, 200.f }, { pid::mainDecay, 520.f }, { pid::ampRelease, 70.f },
-            { pid::bassBoost, 1 }, { pid::volume, -12.f }, { pid::seqTempo, 122.f } },
+            { pid::bassBoost, 1 }, { pid::volume, -6.f }, { pid::seqTempo, 122.f } },
           "E1 - E1 E1a - E1 G1s E1 - E1 E1a - D1 E1 - B0s" },
 
         { "13 Creamy Blip Rolling",
           { { pid::envMode, 1 }, { pid::oscAShape, 0.0f }, { pid::oscBLevel, 0.25f }, { pid::oscBFine, 6.f },
             { pid::fltCutoff, 330.f }, { pid::fltRes, 0.55f }, { pid::fenvAmt, 4.4f }, { pid::fenvDecay, 300.f },
             { pid::fltAccent, 0.6f }, { pid::accDecay, 150.f }, { pid::mainDecay, 330.f }, { pid::ampRelease, 50.f },
-            { pid::bassBoost, 1 }, { pid::seqSwing, 55.f }, { pid::volume, -12.f }, { pid::seqTempo, 128.f } },
+            { pid::bassBoost, 1 }, { pid::seqSwing, 55.f }, { pid::volume, -4.f }, { pid::seqTempo, 128.f } },
           "C2 C2 C2a C3 C2 C2 D#2s C2 C2 C2a C2 G2s C2 C2 A#1 C2a" },
 
         { "14 Creamy Blip Accent Swell",
           { { pid::envMode, 1 }, { pid::oscAShape, 0.0f }, { pid::fltCutoff, 280.f }, { pid::fltRes, 0.72f },
             { pid::fltResMax, 0.9f }, { pid::fenvAmt, 4.2f }, { pid::fenvDecay, 450.f }, { pid::fltAccent, 0.7f },
             { pid::modAccPlus, 1 }, { pid::accFltDecay, 260.f }, { pid::accDecay, 190.f }, { pid::mainDecay, 400.f },
-            { pid::ampAccent, 0.5f }, { pid::ampRelease, 60.f }, { pid::bassBoost, 1 }, { pid::volume, -13.f },
+            { pid::ampAccent, 0.5f }, { pid::ampRelease, 60.f }, { pid::bassBoost, 1 }, { pid::volume, -3.f },
             { pid::seqTempo, 125.f } },
           "F1 F1a F1a F1a - F1 G#1 F1a ~ C2s F1 F1a F1a - D#2s F1" },
 
@@ -126,7 +126,7 @@ const std::vector<FactoryPreset>& factoryPresets()
           { { pid::envMode, 1 }, { pid::oscAShape, 0.0f }, { pid::fltCutoff, 320.f }, { pid::fltRes, 0.6f },
             { pid::fenvAmt, 3.4f }, { pid::fenvDecay, 400.f }, { pid::modRubber, 0.65f }, { pid::fltAccent, 0.65f },
             { pid::accDecay, 170.f }, { pid::mainDecay, 380.f }, { pid::ampRelease, 60.f }, { pid::bassBoost, 1 },
-            { pid::volume, -12.f }, { pid::seqTempo, 126.f } },
+            { pid::volume, -5.f }, { pid::seqTempo, 126.f } },
           "G1 G1a G1 G1a - G1 A#1s G1a G1 - G1a D2 G1 G1a F1s G1" },
 
         { "16 Creamy Blip 7-Pole",
@@ -140,14 +140,14 @@ const std::vector<FactoryPreset>& factoryPresets()
           { { pid::envMode, 1 }, { pid::oscAShape, 0.0f }, { pid::fltCutoff, 300.f }, { pid::fltRes, 0.66f },
             { pid::fenvAmt, 4.5f }, { pid::fenvDecay, 360.f }, { pid::fltAccent, 0.6f }, { pid::preDrive, 0.3f },
             { pid::overdrive, 0.12f }, { pid::accDecay, 170.f }, { pid::mainDecay, 360.f }, { pid::ampRelease, 55.f },
-            { pid::bassBoost, 1 }, { pid::volume, -15.f }, { pid::seqTempo, 127.f } },
+            { pid::bassBoost, 1 }, { pid::volume, -8.5f }, { pid::seqTempo, 127.f } },
           "A1 A1a - A1 C2s A1 A1 - A1a G1 A1 - E2s A1a A1 -" },
 
         { "18 Creamy Blip Sub Pluck",
           { { pid::envMode, 1 }, { pid::oscAShape, 0.0f }, { pid::oscASub, 0.45f }, { pid::fltCutoff, 360.f },
             { pid::fltRes, 0.38f }, { pid::fenvAmt, 4.0f }, { pid::fenvDecay, 260.f }, { pid::fltAccent, 0.5f },
             { pid::accDecay, 120.f }, { pid::mainDecay, 260.f }, { pid::ampRelease, 45.f }, { pid::bassBoost, 1 },
-            { pid::volume, -12.f }, { pid::seqTempo, 126.f } },
+            { pid::volume, -4.f }, { pid::seqTempo, 126.f } },
           "C1a - C2 - C1 C1 - C2s C1a - D#1 - C1 G1 - C1" },
     };
     return presets;
