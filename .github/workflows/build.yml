@@ -35,21 +35,40 @@ jobs:
         run: cmake -S . -B build -A x64
 
       - name: Build VST3 + Standalone + DSP test
-        run: cmake --build build --config Release --target NeptunePhoton333_VST3 NeptunePhoton333_Standalone PhotonDspTest PhotonPresetTest --parallel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $log = & cmake --build build --config Release --target NeptunePhoton333_VST3 NeptunePhoton333_Standalone PhotonDspTest PhotonPresetTest --parallel 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          $log | Select-Object -Last 40 | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $hits = $log | Select-String -Pattern ': (fatal )?error |error LNK|unresolved external' | Select-Object -First 12
+            foreach ($h in $hits) { Write-Output "::error title=build::$($h.Line.Trim())" }
+            exit 1
+          }
 
       - name: DSP torture test (44.1 / 48 / 96 kHz, NaN / runaway guards)
         shell: pwsh
         run: |
           $exe = Get-ChildItem build -Recurse -Filter PhotonDspTest.exe | Select-Object -First 1
-          & $exe.FullName
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $out = & $exe.FullName
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          foreach ($l in ($out | Select-String -Pattern '^FAIL|release tail|legato')) { Write-Output "::notice title=dsp::$($l.Line.Trim())" }
+          if ($code -ne 0) { exit 1 }
 
       - name: Preset headroom test (every factory preset <= -6 dBFS)
         shell: pwsh
         run: |
           $exe = Get-ChildItem build -Recurse -Filter PhotonPresetTest.exe | Select-Object -First 1
-          & $exe.FullName
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $out = & $exe.FullName
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Output $_ }
+          # GitHub shows at most 10 notices per step: send three presets per notice.
+          $rows = @($out | Select-String -Pattern 'peak' | ForEach-Object { ($_.Line -replace '\s+', ' ').Trim() })
+          for ($i = 0; $i -lt $rows.Count; $i += 3) { Write-Output ("::notice title=preset level::" + (($rows[$i..([Math]::Min($i + 2, $rows.Count - 1))]) -join ' || ')) }
+          if ($code -ne 0) { exit 1 }
 
       - name: Validate VST3 with pluginval
         shell: pwsh
