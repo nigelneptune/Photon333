@@ -116,7 +116,7 @@ jobs:
           path: dist
 
   macos-au-vst3:
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # arm64 hosted runners were capacity-limited; output is still a universal binary
     steps:
       - uses: actions/checkout@v5
 
