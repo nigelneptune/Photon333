@@ -35,6 +35,12 @@ static std::optional<double> firstNumber (const juce::String& t, bool& wasFracti
 juce::String valueText (const juce::RangedAudioParameter& p)
 {
     auto text = p.getCurrentValueAsText();
+    // Continuous values print with every float digit ("64.9999924"): show what matters.
+    if (auto* f = dynamic_cast<const juce::AudioParameterFloat*> (&p); f != nullptr && f->range.interval <= 0.f)
+    {
+        const float v = f->get(), a = std::abs (v);
+        text = a >= 99.95f ? juce::String (juce::roundToInt (v)) : juce::String (v, a >= 9.995f ? 1 : 2);
+    }
     const auto label = p.getLabel();
     if (label.isNotEmpty() && ! text.endsWith (label)) text << " " << label;
     return text;

@@ -142,7 +142,7 @@ juce::Rectangle<float> ChoiceSwitch::row (int option) const
     const int n = juce::jmax (2, labels.size());
     auto area = getLocalBounds().toFloat().withTrimmedBottom (18.f).reduced (0.f, 4.f);
     const float h = juce::jmin (24.f, area.getHeight() / (float) n);
-    area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), 82.f), h * (float) n);
+    area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), 72.f), h * (float) n);
     return area.withHeight (h).translated (0.f, h * (float) option);
 }
 
@@ -189,7 +189,8 @@ LedButton::LedButton (APVTS& s, const juce::String& id, const juce::String& text
     : juce::TextButton (text), param (*s.getParameter (id)), menu (std::move (onMenu))
 {
     setClickingTogglesState (true);
-    onClick = [onTouch, id] { if (onTouch) onTouch (id); };
+    // Also called when a preset or project sets the button: only a real press counts as a touch.
+    onClick = [this, onTouch, id] { if (pressed && onTouch) onTouch (id); };
     att = std::make_unique<APVTS::ButtonAttachment> (s, id, *this);
 }
 
@@ -197,6 +198,7 @@ void LedButton::mouseDown (const juce::MouseEvent& e)
 {
     rightClicked = e.mods.isPopupMenu();
     if (rightClicked) { if (menu) menu (param.getParameterID()); return; }
+    pressed = true;
     juce::TextButton::mouseDown (e);
 }
 
@@ -204,6 +206,7 @@ void LedButton::mouseUp (const juce::MouseEvent& e)
 {
     if (rightClicked) { rightClicked = false; return; }
     juce::TextButton::mouseUp (e);
+    pressed = false;
 }
 
 // ===================================================================== OledDisplay
@@ -692,9 +695,14 @@ void StepStrip::paint (juce::Graphics& g)
         g.setColour (s.buttonEdge.withAlpha (alpha));
         g.fillRoundedRectangle (pad, 5.f);
         auto light = pad.reduced (4.f);
-        const auto lit = st.accent ? s.gridAccent : s.ledOn;
+        const auto lit = s.ledOn;
         g.setColour ((! st.gate ? s.ledOff : st.tie ? lit.withMultipliedAlpha (0.45f) : lit).withMultipliedAlpha (alpha));
         g.fillRoundedRectangle (light, 3.f);
+        if (st.gate && st.accent)                             // accent: bright bar on top, slide: bar below
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.9f * alpha));
+            g.fillRoundedRectangle (light.removeFromTop (6.f), 2.f);
+        }
         if (st.gate && st.slide)
         {
             g.setColour (s.gridSlide.withAlpha (alpha));

@@ -24,7 +24,7 @@ PhotonPanel::PhotonPanel (PhotonProcessor& p, SkinLookAndFeel& l)
         { S (pid::oscACtrl, "Control", { "Keyed", "Fixed" }), K (pid::oscAPitch, "Pitch"), K (pid::oscAFine, "Fine"),
           V (pid::oscAShape, "Shape"), K (pid::oscALevel, "Level"), K (pid::oscASub, "Sub Level") } });
     rows.push_back ({ { "DECAY", { 500, 66, 170, 134 } },
-        { K (pid::accDecay, "Accent Decay"), K (pid::mainDecay, "Main Decay") } });
+        { K (pid::accDecay, "Acc Decay"), K (pid::mainDecay, "Main Decay") } });
     rows.push_back ({ { "AMPLIFIER", { 680, 66, 780, 134 } },
         { E (pid::ampShape, "Shape", { "Env", "Gate" }), S (pid::bassBoost, "Bass", { "Normal", "Boost" }),
           S (pid::odType, "Gain Type", { "Normal", "Phase" }), K (pid::overdrive, "Overdrive"),
@@ -45,8 +45,8 @@ PhotonPanel::PhotonPanel (PhotonProcessor& p, SkinLookAndFeel& l)
         { V (pid::pmShapeBA, "Shape B>A"), K (pid::pmAmtBA, "Amount B>A"), V (pid::pmShapeAB, "Shape A>B"),
           K (pid::pmAmtAB, "Amount A>B"), K (pid::pmDecay, "Decay"), K (pid::pmEnvAmt, "Amount") } });
     rows.push_back ({ { "FILTER MODULATION", { 640, 346, 500, 134 } },
-        { S (pid::fmType, "Type", { "Off", "Normal", "Warp" }), K (pid::fmCvAmt, "CV Amount"), V (pid::fmShapeB, "Osc B Shape"),
-          K (pid::fmAmtB, "Osc B Amount"), K (pid::fenvDecay, "Env Decay"), K (pid::fenvAmt, "Env Amount") } });
+        { S (pid::fmType, "Type", { "Off", "Normal", "Warp" }), K (pid::fmCvAmt, "CV Amount"), V (pid::fmShapeB, "B Shape"),
+          K (pid::fmAmtB, "B Amount"), K (pid::fenvDecay, "Env Decay"), K (pid::fenvAmt, "Env Amount") } });
     rows.push_back ({ { "LFO  (TEMPO SYNC)", { 1150, 346, 310, 134 } },
         { K (pid::lfoRate, "Rate"), K (pid::lfoShape, "Shape"), K (pid::lfoDest, "Dest"), K (pid::lfoAmt, "Amount") } });
 
@@ -81,7 +81,7 @@ PhotonPanel::PhotonPanel (PhotonProcessor& p, SkinLookAndFeel& l)
         { B (pid::seqRun, "RUN"), B (pid::seqSync, "HOST SYNC"), K (pid::seqTempo, "Tempo"), K (pid::seqSwing, "Swing"),
           K (pid::seqHuman, "Humanize") } });
     rows.push_back ({ { "PATTERN", { 20, 930, 330, 150 } },
-        { K (pid::seqRate, "Rate"), K (pid::seqLength, "Length"), K (pid::seqChain, "Chain"), K (pid::seqTrans, "Transpose"),
+        { K (pid::seqRate, "Rate"), K (pid::seqLength, "Length"), K (pid::seqChain, "Chain"), K (pid::seqTrans, "Trans"),
           B (pid::seqKeyTrans, "KEY TRANS") } });
     remixButton = B (pid::remixOn, "ACTIVE");
     remixButton->onClick = [this]
@@ -536,7 +536,7 @@ void PhotonPanel::resized()
 
     grid.setBounds (extraSections[3].area.withTrimmedTop (24).reduced (6, 4));
 
-    auto pats = extraSections[4].area.withTrimmedTop (2).reduced (6, 2);
+    auto pats = extraSections[4].area.withTrimmedTop (20).reduced (6, 0);
     const int pw = pats.getWidth() / kNumPatterns;
     for (int i = 0; i < kNumPatterns; ++i)
         patternButtons[i]->setBounds (pats.getX() + i * pw, pats.getY(), pw - 4, pats.getHeight());

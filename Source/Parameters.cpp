@@ -1,4 +1,5 @@
 #include "Parameters.h"
+#include "gui/InlineValueEditor.h"
 
 namespace Photon
 {
@@ -178,10 +179,6 @@ const std::vector<int>& rndScaleIntervals (int index)
 
 juce::String formatParamForDisplay (const juce::RangedAudioParameter& p)
 {
-    auto text = p.getCurrentValueAsText();
-    auto label = p.getLabel();
-    if (label.isNotEmpty() && ! text.endsWith (label))
-        text << " " << label;
-    return text;
+    return Neptune::valueText (p);
 }
 } // namespace Photon

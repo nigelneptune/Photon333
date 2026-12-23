@@ -94,7 +94,7 @@ public:
 private:
     juce::RangedAudioParameter& param;
     std::unique_ptr<APVTS::ButtonAttachment> att;
-    MenuFn menu; bool rightClicked = false;
+    MenuFn menu; bool rightClicked = false, pressed = false;
 };
 
 /** Plain action button (no parameter) with a tooltip. */
