@@ -128,6 +128,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     add (new APB (id (pid::manAccent),   "Manual Accent", false));
     add (new APB (id (pid::manSlide),    "Manual Slide", false));
 
+    // ---- v0.1.3 (appended only) ---------------------------------------------------
+    add (new APF (id (pid::ampAttack),   "Attack", skewed (0.3f, 500.f, 20.f), 1.f, unit ("ms")));
+    add (new APF (id (pid::ampSustain),  "Amp Sustain", NR (0.f, 1.f), 1.f));
+    add (new APF (id (pid::fenvSustain), "Filter Env Sustain", NR (0.f, 1.f), 0.f));
+    add (new APF (id (pid::envCurve),    "Envelope Curve", NR (-1.f, 1.f, 0.01f), 0.f));
+    add (new APB (id (pid::oscRetrig),   "Tight Attack (Osc Reset)", true));
+    add (new APB (id (pid::fxBypass),    "FX Bypass", false));
+    add (new APB (id (pid::distOn),      "Distortion On", false));
+    add (new APC (id (pid::distType),    "Distortion Type", juce::StringArray { "Warm Drive", "Diode Clip", "Hard Fuzz", "Scoop Metal", "Wave Fold", "Bit Edge" }, 0));
+    add (new APF (id (pid::distDrive),   "Distortion Drive", NR (0.f, 1.f), 0.35f));
+    add (new APF (id (pid::distTone),    "Distortion Tone", NR (0.f, 1.f), 0.65f));
+    add (new APF (id (pid::distMix),     "Distortion Mix", NR (0.f, 1.f), 1.f));
+    add (new APF (id (pid::distTrim),    "Distortion Trim", NR (-24.f, 12.f, 0.1f), 0.f, unit ("dB")));
+    add (new APB (id (pid::chorusOn),    "Chorus On", false));
+    add (new APC (id (pid::chorusStyle), "Chorus Style", juce::StringArray { "Classic", "Ensemble", "Wide", "Tight" }, 0));
+    add (new APF (id (pid::chorusRate),  "Chorus Rate", skewed (0.05f, 6.f, 0.8f), 0.6f, unit ("Hz")));
+    add (new APF (id (pid::chorusDepth), "Chorus Depth", NR (0.f, 1.f), 0.5f));
+    add (new APF (id (pid::chorusMix),   "Chorus Mix", NR (0.f, 1.f), 0.5f));
+    add (new APB (id (pid::phaserOn),    "Phaser On", false));
+    add (new APF (id (pid::phaserRate),  "Phaser Rate", skewed (0.02f, 8.f, 0.6f), 0.4f, unit ("Hz")));
+    add (new APF (id (pid::phaserDepth), "Phaser Depth", NR (0.f, 1.f), 0.7f));
+    add (new APF (id (pid::phaserFb),    "Phaser Feedback", NR (0.f, 1.f), 0.35f));
+    add (new APF (id (pid::phaserMix),   "Phaser Mix", NR (0.f, 1.f), 0.7f));
+
     return { p.begin(), p.end() };
 }
 

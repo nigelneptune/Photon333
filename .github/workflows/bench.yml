@@ -1,0 +1,44 @@
+name: cpu benchmark
+
+# Compares the CPU load of this version with an earlier release on the same runner.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths: [ Tests/CpuBench.cpp, .github/workflows/bench.yml ]
+
+env:
+  BASELINE: v0.1.2
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: new }
+      - uses: actions/checkout@v5
+        with: { path: old, ref: "${{ env.BASELINE }}" }
+
+      - name: Build both
+        shell: pwsh
+        run: |
+          Copy-Item new/Tests/CpuBench.cpp old/Tests/CpuBench.cpp
+          if (-not (Select-String -Path old/CMakeLists.txt -SimpleMatch 'PhotonCpuBench' -Quiet)) {
+            $text = Get-Content new/CMakeLists.txt -Raw
+            Add-Content old/CMakeLists.txt ("`n" + $text.Substring($text.IndexOf('juce_add_console_app(PhotonCpuBench')))
+          }
+          foreach ($v in 'new', 'old') {
+            cmake -S $v -B "build-$v" -A x64
+            cmake --build "build-$v" --config Release --target PhotonCpuBench --parallel
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Run
+        shell: pwsh
+        run: |
+          foreach ($v in 'old', 'new', 'old', 'new') {
+            $exe = Get-ChildItem "build-$v" -Recurse -Filter PhotonCpuBench.exe | Select-Object -First 1
+            $out = & $exe.FullName
+            $out | ForEach-Object { Write-Output "$v $_" }
+            Write-Output "::notice title=cpu $v::$((($out | ForEach-Object { ($_ -replace '\s+', ' ').Trim() })) -join ' || ')"
+          }

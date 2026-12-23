@@ -28,6 +28,8 @@ inline constexpr int kNumSkins = 6;
 void drawLegend (juce::Graphics&, const Skin&, const juce::String& text, juce::Rectangle<float> area,
                  juce::Justification, juce::Colour colour);
 const Skin& getSkin (int index);
+/** The skin a component is currently drawn with. */
+const Skin& skinOf (juce::Component&);
 juce::StringArray skinNames();
 /** Maps a skin index saved by an older version onto the current ordering. */
 int migrateSkinIndex (int savedIndex, const juce::String& savedVersion);

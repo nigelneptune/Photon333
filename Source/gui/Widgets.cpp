@@ -5,12 +5,6 @@
 
 namespace Photon
 {
-static const Skin& skinOf (juce::Component& c)
-{
-    if (auto* lf = dynamic_cast<SkinLookAndFeel*> (&c.getLookAndFeel())) return lf->skin();
-    return getSkin (0);
-}
-
 static juce::Font monoFont (float h, bool bold = false)
 {
     return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), h,
@@ -55,7 +49,7 @@ void Knob::resized()
     auto r = getLocalBounds();
     r.removeFromBottom (15);                                   // legend
     readout.setBounds (r.removeFromBottom (15).reduced (juce::jmax (2, getWidth() / 10), 1));
-    slider.setBounds (r);
+    slider.setBounds (waveIcons ? r.reduced (13, 0) : r);     // icons live in the margins, clear of the knob
 }
 
 void Knob::lookAndFeelChanged()
@@ -101,6 +95,21 @@ void Knob::paint (juce::Graphics& g)
     if (readout.textColour != s.oledText) lookAndFeelChanged();   // skin may arrive late
     g.setFont (panelFont (10.5f));
     drawLegend (g, s, legend.toUpperCase(), getLocalBounds().removeFromBottom (15).toFloat(), juce::Justification::centred, s.legend);
+
+    if (waveIcons)
+    {
+        const auto b = slider.getBounds().toFloat();
+        const float y = b.getCentreY() + juce::jmin (b.getWidth(), b.getHeight()) * 0.30f;
+        const float w = 11.f, h = 9.f;
+        juce::Path saw, sq;
+        const float xl = b.getX() - w - 1.f, xr = b.getRight() + 1.f;
+        saw.startNewSubPath (xl, y + h); saw.lineTo (xl + w, y); saw.lineTo (xl + w, y + h);
+        sq.startNewSubPath (xr, y + h); sq.lineTo (xr, y); sq.lineTo (xr + w * 0.5f, y); sq.lineTo (xr + w * 0.5f, y + h);
+        sq.lineTo (xr + w, y + h); sq.lineTo (xr + w, y);
+        g.setColour (s.legend);
+        g.strokePath (saw, juce::PathStrokeType (1.6f));
+        g.strokePath (sq, juce::PathStrokeType (1.6f));
+    }
 }
 
 // ===================================================================== ChoiceSwitch
@@ -118,43 +127,61 @@ void ChoiceSwitch::mouseDown (const juce::MouseEvent& e)
     if (touch) touch (param.getParameterID());
     if (e.mods.isPopupMenu()) { if (menu) menu (param.getParameterID()); return; }
     const int n = juce::jmax (2, labels.size());
-    att.setValueAsCompleteGesture ((float) ((index + 1) % n));
+    int want = (index + 1) % n;
+    if (! slot().expanded (3.f).contains (e.position))
+        for (int i = 0; i < n; ++i)
+            if (row (i).contains (e.position)) want = i;
+    if (want == index) return;
+    if (beforeUserChange) beforeUserChange();
+    att.setValueAsCompleteGesture ((float) want);
+    if (afterUserChange) afterUserChange();
+}
+
+juce::Rectangle<float> ChoiceSwitch::row (int option) const
+{
+    const int n = juce::jmax (2, labels.size());
+    auto area = getLocalBounds().toFloat().withTrimmedBottom (18.f).reduced (0.f, 4.f);
+    const float h = juce::jmin (24.f, area.getHeight() / (float) n);
+    area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), 82.f), h * (float) n);
+    return area.withHeight (h).translated (0.f, h * (float) option);
+}
+
+juce::Rectangle<float> ChoiceSwitch::slot() const
+{
+    const auto top = row (0), bottom = row (juce::jmax (2, labels.size()) - 1);
+    return top.getUnion (bottom).withWidth (16.f).reduced (0.f, 1.f);
 }
 
 void ChoiceSwitch::paint (juce::Graphics& g)
 {
     const auto& s = skinOf (*this);
-    auto r = getLocalBounds().toFloat();
-    auto legendArea = r.removeFromBottom (16.f);
     const int n = juce::jmax (2, labels.size());
+    const auto track = slot();
 
-    g.setFont (panelFont (9.5f));
-    g.setColour (s.legendDim);
-    g.drawFittedText (labels[0].toUpperCase(), r.removeFromTop (13.f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
-    g.drawFittedText (labels[n - 1].toUpperCase(), r.removeFromBottom (13.f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+    g.setColour (s.buttonEdge);
+    g.fillRoundedRectangle (track, 5.f);
+    g.setColour (s.knobRim.withAlpha (0.7f));
+    g.drawRoundedRectangle (track, 5.f, 1.f);
 
-    const float d = juce::jmin (r.getWidth(), r.getHeight()) * 0.8f;
-    auto plate = r.withSizeKeepingCentre (d, d);
-    g.setColour (s.knobBody); g.fillEllipse (plate);
-    g.setColour (s.knobRim);  g.drawEllipse (plate, 1.5f);
-
-    const float t = (float) index / (float) (n - 1);
-    const auto c = plate.getCentre();
-    const auto tip = juce::Point<float> (c.x, plate.getY() - d * 0.15f + t * (d * 1.3f));
-    g.setColour (s.knobPointer.withAlpha (0.9f));
-    g.drawLine ({ c, tip }, d * 0.22f);
-    g.fillEllipse (juce::Rectangle<float> (d * 0.34f, d * 0.34f).withCentre (tip));
-
-    if (n == 3 && index == 1)
+    for (int i = 0; i < n; ++i)
     {
-        g.setColour (s.legendDim);
-        g.setFont (panelFont (8.5f, false));
-        g.drawText (labels[1].toUpperCase(), plate.translated (d * 0.75f, 0.f).toNearestInt(), juce::Justification::centredLeft);
+        const auto r = row (i);
+        const bool on = i == index;
+        g.setColour (on ? s.legend : s.legendDim.withAlpha (0.75f));
+        g.setFont (panelFont (on ? 10.5f : 10.f, on));
+        g.drawFittedText (labels[i].toUpperCase(), r.withTrimmedLeft (track.getWidth() + 5.f).toNearestInt(),
+                          juce::Justification::centredLeft, 1, 0.6f);
     }
 
-    g.setColour (s.legend);
+    const auto cap = row (juce::jlimit (0, n - 1, index)).withWidth (track.getWidth()).reduced (2.f, 3.f);
+    g.setGradientFill (juce::ColourGradient (s.knobCap.brighter (0.5f), cap.getX(), cap.getY(),
+                                             s.knobCap.darker (0.2f), cap.getX(), cap.getBottom(), false));
+    g.fillRoundedRectangle (cap, 3.f);
+    g.setColour (s.knobArc);
+    g.fillRect (cap.withSizeKeepingCentre (cap.getWidth() - 4.f, 2.f));
+
     g.setFont (panelFont (10.5f));
-    g.drawFittedText (legend.toUpperCase(), legendArea.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+    drawLegend (g, s, legend.toUpperCase(), getLocalBounds().removeFromBottom (15).toFloat(), juce::Justification::centred, s.legend);
 }
 
 // ======================================================================= LedButton
@@ -180,7 +207,30 @@ void LedButton::mouseUp (const juce::MouseEvent& e)
 }
 
 // ===================================================================== OledDisplay
-OledDisplay::OledDisplay (PhotonProcessor& p) : proc (p) { startTimerHz (30); }
+OledDisplay::OledDisplay (PhotonProcessor& p) : proc (p) {}
+
+/** Order-sensitive hash step for the "did anything visible change?" signatures. */
+static juce::int64 mixSig (juce::int64 h, juce::int64 v) noexcept { return (juce::int64) (((juce::uint64) h ^ (juce::uint64) v) * 1099511628211ull); }
+
+juce::int64 OledDisplay::signature() const
+{
+    auto val = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load(); };
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const bool freshMsg = message.isNotEmpty() && now - messageAt < 3000.0;
+    const bool fresh = touchedId.isNotEmpty() && now - touchedAt < 2500.0;
+    juce::int64 h = 1469598103934665603LL;
+    for (int v : { proc.getPlayingStep(), (int) proc.isSeqRunning(), proc.getPlayingPattern(), proc.getABSlot(), proc.currentPreset(),
+                   (int) proc.isLearning(), (int) freshMsg, (int) fresh,
+                   juce::roundToInt (12.f * std::log2 (juce::jmax (20.f, proc.getLiveCutoff()))),        // semitone steps are plenty
+                   juce::roundToInt (proc.getHostBpm() * 10.f), juce::roundToInt (proc.getLimiterGrDb() * 2.f) })
+        h = mixSig (h, v);
+    for (auto* id : { pid::seqLength, pid::seqPattern, pid::seqRate, pid::seqSwing, pid::fltSlope, pid::remixOn })
+        h = mixSig (h, juce::roundToInt (val (id) * 10.f));
+    if (fresh)
+        if (auto* p = proc.apvts.getParameter (touchedId)) h = mixSig (h, juce::roundToInt (p->getValue() * 100000.f));
+    const int slot = juce::jlimit (0, kNumPatterns - 1, (int) val (pid::seqPattern) - 1);
+    return mixSig (h, proc.bank.names[(size_t) slot].hashCode64());
+}
 
 void OledDisplay::showParam (const juce::String& id)
 {
@@ -198,12 +248,8 @@ void OledDisplay::showMessage (const juce::String& text)
 
 void OledDisplay::timerCallback()
 {
-    const int step = proc.getPlayingStep();
-    if (step != lastStep || touchedId.isNotEmpty() || message.isNotEmpty() || proc.isSeqRunning() || proc.isLearning())
-    {
-        lastStep = step;
-        repaint();
-    }
+    const auto sig = signature();
+    if (sig != lastSignature) { lastSignature = sig; repaint(); }
 }
 
 void OledDisplay::paint (juce::Graphics& g)
@@ -281,8 +327,11 @@ void OledDisplay::paint (juce::Graphics& g)
         g.drawText ("PHOTON 333", mid.removeFromTop (mid.getHeight() * 0.6f), juce::Justification::centredLeft);
         g.setFont (monoFont (12.f));
         g.setColour (s.oledText.withAlpha (0.7f));
-        const int prog = proc.getCurrentProgram();
-        g.drawText (prog >= 0 ? proc.getProgramName (prog).toUpperCase() : juce::String ("INIT / USER"), mid, juce::Justification::centredLeft);
+        const int prog = proc.currentPreset();
+        juce::String sub = prog >= 0 ? proc.presetName (prog).toUpperCase() : juce::String ("INIT / USER");
+        const auto& patName = proc.bank.names[(size_t) juce::jlimit (0, kNumPatterns - 1, pattern - 1)];
+        if (patName.isNotEmpty()) sub << "  |  " << patName.toUpperCase();
+        g.drawFittedText (sub, mid.toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
     }
 
     static const char* rates[] = { "1/8", "1/16", "1/16T", "1/32" };
@@ -316,7 +365,17 @@ static constexpr float laneWeight[] = { 1.0f, 2.1f, 1.0f, 0.9f, 0.9f, 0.9f, 1.0f
 static const char* laneName[] = { "GATE", "NOTE", "OCT", "ACCENT", "SLIDE", "TIE", "PROB", "RATCHET" };
 static const char* noteNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
-StepGrid::StepGrid (PhotonProcessor& p) : proc (p) { startTimerHz (20); }
+StepGrid::StepGrid (PhotonProcessor& p) : proc (p) {}
+
+juce::int64 StepGrid::signature() const
+{
+    const int pat = patternIndex();
+    const int playing = proc.isSeqRunning() && proc.getPlayingPattern() == pat ? proc.getPlayingStep() : -1;
+    juce::int64 h = mixSig (mixSig (pat + 1, page), (int) proc.apvts.getRawParameterValue (pid::seqLength)->load());
+    h = mixSig (h, playing >= page * 16 && playing < page * 16 + 16 ? playing : -1);
+    for (int i = page * 16; i < page * 16 + 16; ++i) h = mixSig (h, proc.bank.get (pat, i).pack());
+    return h;
+}
 
 int StepGrid::patternIndex() const
 {
@@ -325,8 +384,8 @@ int StepGrid::patternIndex() const
 
 void StepGrid::timerCallback()
 {
-    lastPlaying = proc.getPlayingStep();
-    repaint();
+    const auto sig = signature();
+    if (sig != lastSignature) { lastSignature = sig; repaint(); }
 }
 
 juce::Rectangle<float> StepGrid::cell (int lane, int col) const
@@ -474,15 +533,13 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
             if (st.tie) { st.tie = false; }          // clicking a sustained cell re-articulates it
             else        { st.gate = ! st.gate; }
             break;
-        case Accent:  st.accent = ! st.accent; break;
-        case Slide:   st.slide  = ! st.slide;  break;
-        case Tie:
-            if (idx > 0)
-            {
-                st.tie = ! st.tie;
-                if (st.tie) { const auto& prev = dragOrig[(size_t) idx - 1]; st.gate = true; st.note = prev.note; st.octave = prev.octave; }
-            }
-            break;
+        case Accent: case Slide: case Tie:
+            // The first cell decides: starting on an empty cell paints, on a lit one erases.
+            paintValue = ! (lane == Accent ? st.accent : lane == Slide ? st.slide : (st.gate && st.tie));
+            dragLane = lane; lastPaintCol = col;
+            paintSteps (idx, idx);
+            if (onInfo) onInfo (juce::String (laneName[lane]) + (paintValue ? " ON: STEP " : " OFF: STEP ") + juce::String (idx + 1));
+            return;
         case Ratchet: st.ratchet = st.ratchet % 4 + 1; break;
         case Note:    dragStartValue = st.note;   break;
         case Octave:  dragStartValue = st.octave; break;
@@ -498,9 +555,43 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
     repaint();
 }
 
+void StepGrid::paintSteps (int from, int to)
+{
+    const int pat = patternIndex();
+    auto p = proc.bank.getPattern (pat);
+    for (int i = juce::jmin (from, to); i <= juce::jmax (from, to); ++i)
+    {
+        auto& st = p[(size_t) i];
+        if      (dragLane == Accent) st.accent = paintValue;
+        else if (dragLane == Slide)  st.slide  = paintValue;
+        else if (dragLane == Tie && i > 0) { st.tie = paintValue; if (paintValue) st.gate = true; }
+    }
+    // A tied step sustains the note before it, so it always carries that pitch,
+    // whichever direction the drag went.
+    if (dragLane == Tie)
+        for (int i = 1; i < kMaxSteps; ++i)
+            if (p[(size_t) i].gate && p[(size_t) i].tie)
+            {
+                p[(size_t) i].note   = p[(size_t) i - 1].note;
+                p[(size_t) i].octave = p[(size_t) i - 1].octave;
+            }
+    proc.bank.setPattern (pat, p);
+    repaint();
+}
+
 void StepGrid::mouseDrag (const juce::MouseEvent& e)
 {
     const int pat = patternIndex();
+
+    if (dragLane == Accent || dragLane == Slide || dragLane == Tie)
+    {
+        const int c = colAt (e.position.x);
+        if (c == lastPaintCol) return;
+        paintSteps (page * 16 + lastPaintCol, page * 16 + c);     // covers cells a fast drag jumps over
+        lastPaintCol = c;
+        if (onInfo) onInfo (juce::String (laneName[dragLane]) + (paintValue ? " ON: STEP " : " OFF: STEP ") + juce::String (page * 16 + c + 1));
+        return;
+    }
 
     if (dragLane == Gate)
     {
@@ -552,6 +643,81 @@ void StepGrid::mouseUp (const juce::MouseEvent&)
 {
     if (dragLane >= 0) proc.patternsChanged();
     dragLane = -1; tieEnd = -1;
+}
+
+// ======================================================================= StepStrip
+StepStrip::StepStrip (PhotonProcessor& p) : proc (p) {}
+
+int StepStrip::patternIndex() const
+{
+    return juce::jlimit (0, kNumPatterns - 1, (int) proc.apvts.getRawParameterValue (pid::seqPattern)->load() - 1);
+}
+
+juce::int64 StepStrip::signature() const
+{
+    const int pat = proc.isSeqRunning() ? proc.getPlayingPattern() : patternIndex();
+    juce::int64 h = mixSig (mixSig (pat + 1, page), (int) proc.apvts.getRawParameterValue (pid::seqLength)->load());
+    h = mixSig (h, proc.isSeqRunning() ? proc.getPlayingStep() : -1);
+    for (int i = page * 16; i < page * 16 + 16; ++i) h = mixSig (h, proc.bank.get (pat, i).pack());
+    return h;
+}
+
+void StepStrip::timerCallback()
+{
+    page = proc.isSeqRunning() ? juce::jlimit (0, 3, juce::jmax (0, proc.getPlayingStep()) / 16) : 0;
+    const auto sig = signature();
+    if (sig != lastSignature) { lastSignature = sig; repaint(); }
+}
+
+void StepStrip::paint (juce::Graphics& g)
+{
+    const auto& s = skinOf (*this);
+    const int pat = proc.isSeqRunning() ? proc.getPlayingPattern() : patternIndex();
+    const int len = (int) proc.apvts.getRawParameterValue (pid::seqLength)->load();
+    const int playing = proc.isSeqRunning() ? proc.getPlayingStep() : -1;
+    const float w = (float) getWidth() / 16.f;
+
+    for (int c = 0; c < 16; ++c)
+    {
+        const int idx = page * 16 + c;
+        const Step st = proc.bank.get (pat, idx);
+        const float alpha = idx < len ? 1.f : 0.3f;
+        auto cell = juce::Rectangle<float> ((float) c * w, 0.f, w, (float) getHeight()).reduced (4.f, 0.f);
+
+        g.setFont (panelFont (11.f));
+        g.setColour ((c % 4 == 0 ? s.legend : s.legendDim).withAlpha (alpha));
+        g.drawText (juce::String (idx + 1), cell.removeFromTop (16.f), juce::Justification::centred);
+
+        auto pad = cell.reduced (0.f, 2.f);
+        g.setColour (s.buttonEdge.withAlpha (alpha));
+        g.fillRoundedRectangle (pad, 5.f);
+        auto light = pad.reduced (4.f);
+        const auto lit = st.accent ? s.gridAccent : s.ledOn;
+        g.setColour ((! st.gate ? s.ledOff : st.tie ? lit.withMultipliedAlpha (0.45f) : lit).withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (light, 3.f);
+        if (st.gate && st.slide)
+        {
+            g.setColour (s.gridSlide.withAlpha (alpha));
+            g.fillRoundedRectangle (light.removeFromBottom (5.f), 2.f);
+        }
+        if (idx == playing)
+        {
+            g.setColour (s.legend);
+            g.drawRoundedRectangle (pad.reduced (1.f), 5.f, 2.5f);
+        }
+    }
+}
+
+void StepStrip::mouseDown (const juce::MouseEvent& e)
+{
+    const int c = juce::jlimit (0, 15, (int) (e.position.x / juce::jmax (1.f, (float) getWidth() / 16.f)));
+    const int pat = proc.isSeqRunning() ? proc.getPlayingPattern() : patternIndex();
+    proc.snapshotPatterns();
+    Step st = proc.bank.get (pat, page * 16 + c);
+    st.gate = ! st.gate; st.tie = false;
+    proc.bank.set (pat, page * 16 + c, st);
+    proc.patternsChanged();
+    repaint();
 }
 
 // ===================================================================== MidiDragPad

@@ -15,9 +15,15 @@ struct FactoryPreset
 
 const std::vector<FactoryPreset>& factoryPresets();
 
-/** The sound a fresh instance opens with: "11 Creamy Blip" (first of the v0.1.2 pack).
-    The pack is appended after the original ten so saved program numbers never shift. */
-inline constexpr int kDefaultProgram = 10;
+/** The sound a fresh instance opens with: "01 Neptune Saw Blip". */
+inline constexpr int kDefaultProgram = 0;
+
+/** v0.1.3 put two presets in front of the list: add this to a preset number saved earlier. */
+inline constexpr int kPresetShift013 = 2;
+
+/** The Amp Sustain that leaves an envelope mode / amp shape sounding as it did before the
+    control existed: 777 Blip + Envelope decays to nothing, everything else holds. */
+float neutralSustain (int envMode, int ampShape) noexcept;
 
 /** Resets every parameter to default (except Run / Host Sync), applies the preset and
     writes its pattern into pattern slot 1. Message thread. */

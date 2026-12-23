@@ -105,13 +105,37 @@ namespace pid
     inline constexpr const char* modZeroGlide= "mod_zeroGlide"; // slides jump, no glide
     inline constexpr const char* manAccent   = "man_accent";    // momentary manual accent
     inline constexpr const char* manSlide    = "man_slide";     // momentary manual slide
+
+    // --- v0.1.3: envelope control + effects ---------------------------------------
+    inline constexpr const char* ampAttack   = "amp_attack";    // ms, time to full level
+    inline constexpr const char* ampSustain  = "amp_sustain";   // 0..1 level held after the decay
+    inline constexpr const char* fenvSustain = "fenv_sustain";  // 0..1 filter envelope sustain
+    inline constexpr const char* envCurve    = "env_curve";     // -1 snappy .. 0 exponential .. +1 round
+    inline constexpr const char* oscRetrig   = "osc_retrig";    // oscillators restart on every pluck
+    inline constexpr const char* fxBypass    = "fx_bypass";     // master bypass: distortion + chorus + phaser
+    inline constexpr const char* distOn      = "fx_distOn";
+    inline constexpr const char* distType    = "fx_distType";
+    inline constexpr const char* distDrive   = "fx_distDrive";
+    inline constexpr const char* distTone    = "fx_distTone";
+    inline constexpr const char* distMix     = "fx_distMix";
+    inline constexpr const char* distTrim    = "fx_distTrim";   // dB
+    inline constexpr const char* chorusOn    = "fx_chOn";
+    inline constexpr const char* chorusStyle = "fx_chStyle";
+    inline constexpr const char* chorusRate  = "fx_chRate";     // Hz
+    inline constexpr const char* chorusDepth = "fx_chDepth";
+    inline constexpr const char* chorusMix   = "fx_chMix";
+    inline constexpr const char* phaserOn    = "fx_phOn";
+    inline constexpr const char* phaserRate  = "fx_phRate";     // Hz
+    inline constexpr const char* phaserDepth = "fx_phDepth";
+    inline constexpr const char* phaserFb    = "fx_phFeedback";
+    inline constexpr const char* phaserMix   = "fx_phMix";
 }
 
 namespace Photon
 {
     inline constexpr int kNumPatterns = 16;
     inline constexpr int kMaxSteps    = 64;
-    inline constexpr const char* kVersion = "0.1.2";
+    inline constexpr const char* kVersion = "0.1.3";
 
     /** Scales offered by RND (index = rnd_scale value). Semitone masks. */
     juce::StringArray rndScaleNames();

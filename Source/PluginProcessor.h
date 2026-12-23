@@ -4,6 +4,7 @@
 #include "Parameters.h"
 #include "dsp/Voice.h"
 #include "dsp/OutputStage.h"
+#include "dsp/Effects.h"
 #include "seq/Sequencer.h"
 #include "seq/PatternTools.h"
 #include "seq/Library.h"
@@ -30,11 +31,21 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 3.0; }
 
-    int getNumPrograms() override;
-    int getCurrentProgram() override { return currentProgram; }
-    void setCurrentProgram (int index) override;
-    const juce::String getProgramName (int index) override;
+    // The host sees one program: the current patch. Some hosts store the program number next
+    // to our state and send it again on reload, which would replace the saved patch with a
+    // factory preset. Presets are loaded from our own menu instead.
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return "Current Patch"; }
     void changeProgramName (int, const juce::String&) override {}
+
+    // ---- Factory presets (message thread) ----------------------------------------------
+    int  numPresets() const;
+    int  currentPreset() const noexcept { return presetIndex; }        // -1 = init / user patch
+    juce::String presetName (int index) const;
+    void loadPreset (int index);
+    void clearPresetName() noexcept { presetIndex = -1; }
 
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
@@ -46,9 +57,26 @@ public:
     Photon::PatternLibrary library;         // factory / 777 / imported patterns
 
     int  getSkin() const noexcept { return skin.load(); }
-    void setSkin (int s) noexcept;
+    void setSkin (int s);
     float getEditorScale() const noexcept { return editorScale.load(); }
     void  setEditorScale (float s) noexcept { editorScale.store (juce::jlimit (0.5f, 1.5f, s)); }
+
+    // UI state that travels with the project
+    bool isBasicMode() const noexcept   { return basicMode.load(); }
+    void setBasicMode (bool b)          { if (basicMode.exchange (b) != b) uiStateChanged(); }
+    bool isMonitorOn() const noexcept   { return monitorOn.load(); }
+    void setMonitorOn (bool b)          { if (monitorOn.exchange (b) != b) uiStateChanged(); }
+    int  getGridPage() const noexcept   { return gridPage.load(); }
+    void setGridPage (int p)            { if (gridPage.exchange (p) != p) uiStateChanged(); }
+    struct BrowserState { juce::String category, tag, key; };
+    BrowserState browserState;                                         // last library selection (message thread)
+    int  getStateRevision() const noexcept { return stateRevision.load(); }   // bumps after every restore
+
+    // Waveform monitor: the audio thread only writes while the monitor is really on screen.
+    static constexpr int kScopeSize = 2048;
+    void setScopeActive (bool b) noexcept { scopeActive.store (b); }
+    int  getScopeWritePos() const noexcept { return scopePos.load (std::memory_order_acquire); }
+    float getScopeSample (int i) const noexcept { return scope[(size_t) (i & (kScopeSize - 1))].load (std::memory_order_relaxed); }
 
     int  getPlayingStep() const noexcept   { return sequencer.uiStep.load(); }
     int  getPlayingPattern() const noexcept{ return sequencer.uiPattern.load(); }
@@ -100,19 +128,26 @@ private:
     struct RawParams;                                   // cached std::atomic<float>* pointers
     void cacheParams();
     void readParams (Photon::dsp::VoiceParams&, Photon::SeqSettings&, int& lfoRate, int& lfoShape) const noexcept;
+    void readFxParams() noexcept;
     float lfoValue (double ppq, int rate, int shape) const noexcept;
     void handleMidi (const juce::MidiMessage&, bool seqOwnsVoice) noexcept;
+    void handleMidiGroup (juce::MidiBufferIterator begin, juce::MidiBufferIterator end, bool seqOwnsVoice) noexcept;
+    bool isHeld (int note) const noexcept;
+    void uiStateChanged();
+    void completeState (juce::ValueTree&) const;        // adds parameters an older version did not save
     void timerCallback() override;                      // applies queued MIDI-CC values (message thread)
     void restoreKeepingTransport (const juce::ValueTree&);
     int  paramIndex (const juce::String& id) const;
 
     std::unique_ptr<RawParams> raw;
     Photon::dsp::Voice voice;
+    Photon::dsp::Phaser phaser;
+    Photon::dsp::Chorus chorus;
     Photon::dsp::OutputStage output;
     Photon::Sequencer sequencer;
 
     // Eco (2x) / HQ (4x): both prepared up front; latency is always reported as the
-    // HQ figure and Eco is delay-compensated, so switching never changes host latency.
+    // (measured) HQ figure and Eco is delay-compensated, so switching never changes host latency.
     std::unique_ptr<juce::dsp::Oversampling<float>> osHQ, osEco;
     std::vector<float> ecoDelay; int ecoDelayLen = 0, ecoDelayPos = 0;
     std::atomic<int> osActive { 1 };
@@ -128,6 +163,7 @@ private:
     std::array<int, 16> held {}; int numHeld = 0; bool heldAccent = false;
     int keyTranspose = 0;
     double freePpq = 0.0;
+    int silentRun = 0;                                  // samples since the voice last made a sound
 
     // MIDI learn: CC -> parameter index; values travel to the message thread via a FIFO
     juce::Array<juce::AudioProcessorParameter*> paramList;
@@ -148,9 +184,12 @@ private:
     std::atomic<float> editorScale { 0.8f };
     std::atomic<float> liveCutoff { 500.f }, liveBpm { 120.f }, liveGr { 0.f };
     std::atomic<bool> liveRunning { false };
+    std::atomic<bool> basicMode { false }, monitorOn { true }, scopeActive { false };
+    std::atomic<int> gridPage { 0 }, stateRevision { 0 }, scopePos { 0 };
+    std::array<std::atomic<float>, (size_t) kScopeSize> scope {};
     std::atomic<double> preparedRate { 44100.0 };
     std::atomic<int> preparedBlock { 0 }, lastBlock { 0 };
-    int currentProgram = 0;
+    int presetIndex = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PhotonProcessor)
 };

@@ -17,6 +17,7 @@ juce::ValueTree PatternBank::toValueTree() const
         juce::ValueTree pt ("PAT");
         pt.setProperty ("index", p, nullptr);
         pt.setProperty ("steps", words.joinIntoString (" "), nullptr);
+        if (names[(size_t) p].isNotEmpty()) pt.setProperty ("name", names[(size_t) p], nullptr);
         t.appendChild (pt, nullptr);
     }
     return t;
@@ -29,6 +30,7 @@ void PatternBank::fromValueTree (const juce::ValueTree& t)
     {
         const int p = (int) pt.getProperty ("index", -1);
         if (p < 0 || p >= kNumPatterns) continue;
+        names[(size_t) p] = pt.getProperty ("name").toString();
         auto words = juce::StringArray::fromTokens (pt.getProperty ("steps").toString(), " ", "");
         for (int i = 0; i < kMaxSteps && i < words.size(); ++i)
             steps[(size_t) p][(size_t) i].store ((uint32_t) words[i].getHexValue32());
@@ -171,6 +173,10 @@ int Sequencer::process (int n, const HostTiming& host, const SeqSettings& s,
     const int    cycle   = len * juce::jlimit (1, 8, s.chain);
     const float  human   = juce::jlimit (0.f, 1.f, s.humanize * 0.01f);
 
+    // The host reports its position with tiny rounding errors. Each window therefore starts
+    // exactly where the last one ended, so a step on a block boundary is never lost or doubled.
+    double winStart = lastPpqEnd;
+
     if (! running)
     {
         // (Re)start: lock the grid so the downbeat is step 1. With host sync the grid
@@ -179,19 +185,20 @@ int Sequencer::process (int n, const HostTiming& host, const SeqSettings& s,
         running = true;
         basePattern = s.pattern;
         ppqOrigin = 0.0;
-        lastPpqEnd = ppqStart;
+        winStart = ppqStart - ppqPerSample;                      // include a step sitting right on the start
     }
     else if (std::abs (ppqStart - lastPpqEnd) > 1.0e-4)
     {
         // Locate / cycle-loop jump / tempo-map discontinuity: release the held note
         // so nothing hangs, then continue sample-accurately from the new position.
         if (noteHeld) emit (0, SeqEvent::NoteOff, 0, false, false);
+        winStart = ppqStart - ppqPerSample;
     }
 
-    auto inBlock  = [&] (double t) { return t >= ppqStart && t < ppqEnd; };
-    auto toSample = [&] (double t) { return (int) std::floor ((t - ppqStart) / ppqPerSample); };
+    auto inBlock  = [&] (double t) { return t >= winStart && t < ppqEnd; };
+    auto toSample = [&] (double t) { return (int) std::floor ((t - ppqStart) / ppqPerSample + 1.0e-3); };
 
-    const double rel0 = ppqStart - ppqOrigin, rel1 = ppqEnd - ppqOrigin;
+    const double rel0 = winStart - ppqOrigin, rel1 = ppqEnd - ppqOrigin;
     const int64_t gFirst = std::max<int64_t> (0, (int64_t) std::floor (rel0 / stepLen) - 1);
     const int64_t gLast  = (int64_t) std::floor (rel1 / stepLen) + 1;
 

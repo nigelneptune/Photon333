@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <algorithm>
+#include <bit>
 
 // ============================================================================
 //  Small, allocation-free DSP building blocks. Everything here is header-only,
@@ -21,6 +22,25 @@ inline float fastTanh (float x) noexcept
     const float x2 = x * x;
     return x * (135135.f + x2 * (17325.f + x2 * (378.f + x2)))
              / (135135.f + x2 * (62370.f + x2 * (3150.f + x2 * 28.f)));
+}
+
+/** 2^x, accurate to about 2e-7 relative (well under 0.001 cent), several times faster
+    than std::exp2. Used for pitch and cutoff, which need it every oversampled sample. */
+inline float fastExp2 (float x) noexcept
+{
+    x = std::clamp (x, -120.f, 120.f);
+    const int   i = (int) std::floor (x + 0.5f);
+    const float f = (x - (float) i) * 0.69314718f;          // |f| <= 0.3466
+    const float e = 1.f + f * (1.f + f * (0.5f + f * (1.6666667e-1f + f * (4.1666668e-2f
+                        + f * (8.3333333e-3f + f * 1.3888889e-3f)))));
+    return e * std::bit_cast<float> ((uint32_t) (i + 127) << 23);
+}
+
+/** tan(x) for 0 <= x <= 1.33 rad (the filter's whole range), relative error < 2e-4. */
+inline float fastTan (float x) noexcept
+{
+    const float x2 = x * x;
+    return x * (945.f + x2 * (-105.f + x2)) / (945.f + x2 * (-420.f + 15.f * x2));
 }
 
 inline float semiToRatio (float st) noexcept { return std::exp2 (st * (1.f / 12.f)); }
@@ -57,6 +77,9 @@ struct Smooth
         if (v == target) return;
         target = v; left = len; step = (target - cur) / (float) len;
     }
+    bool moving() const noexcept { return left > 0; }
+    bool isZero() const noexcept { return left == 0 && cur == 0.f; }
+    void finish() noexcept       { cur = target; left = 0; }
     float next() noexcept
     {
         if (left > 0) { cur += step; if (--left == 0) cur = target; }
@@ -142,7 +165,7 @@ struct ZdfCascade
     float process (float x, float fc, float res01, float fs, float makeup) noexcept
     {
         const float stageHz = std::min (fc / kTanPiN, 0.42f * fs);
-        const float g = std::tan (kPi * stageHz / fs);
+        const float g = fastTan (kPi * stageHz / fs);
         const float G = g / (1.f + g);
         const float inv = 1.f / (1.f + g);
         const float k = res01 * kCrit;

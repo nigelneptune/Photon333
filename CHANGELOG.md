@@ -1,5 +1,49 @@
 # Changelog
 
+## v0.1.3
+
+**Project recall**
+* A reopened DAW project restores the exact patch: every parameter, all 16 patterns and the
+  names of the library patterns loaded into them, A/B slots, effects and FX Bypass, Basic or
+  full view, monitor power, step page, skin, window size and the last library selection.
+* The host now sees a single program ("Current Patch"). Before, a host could send a saved
+  program number after our state and replace the patch with a factory preset. Factory presets
+  are chosen from the plugin's own preset box.
+* Parameters missing from an older session are filled with the value that keeps its sound.
+
+**Attack and note length**
+* Notes hit at the same moment every time: the oscillators restart on each plucked note, the
+  VCA opens in 1 ms, and the accent sweep charges faster. **TIGHT** off restores free-running
+  oscillators. Notes placed end to end in a DAW now pluck instead of sliding into each other.
+* Reported latency now covers only the filter that really delays the sound.
+* New **Sustain** on the amplifier, **Flt Sustain** on the filter envelope, **Attack** and
+  **Curve**. Decay now falls to the Sustain level in every mode and in the Gate shape, so a
+  full-length note can be made short. Sustain at 100 % holds, as before.
+* Sequencer steps on an audio-block boundary can no longer be skipped or doubled.
+
+**Effects**
+* **Distortion**: Warm Drive, Diode Clip, Hard Fuzz, Scoop Metal, Wave Fold, Bit Edge, with
+  Drive, Tone, Mix and Trim. **Chorus**: Classic, Ensemble, Wide, Tight, with Rate, Depth and
+  Blend. **Phaser**: Rate, Depth, Feedback, Mix. **FX BYPASS** switches off all three.
+
+**Panel**
+* **Basic Mode** (BASIC / FULL): the core controls and sixteen step lights.
+* **Waveform and envelope monitor** with a power button that stops its timer, drawing and audio
+  capture. Drag the envelope for decay and sustain, use the wheel for the curve.
+* Toggle switches redrawn: the cap has its own slot and never covers a label. Click a label to
+  choose it. Saw and square icons at the waveform knobs.
+* Drag across the Accent, Slide or Tie lane to paint or erase steps in one gesture.
+
+**CPU**
+* Unused oscillators, filters and effects are skipped, settings are recalculated only when they
+  change, and the voice sleeps when silent. The panel redraws only what changed, and hidden
+  panels run no timers.
+
+**Presets**
+* *01 Neptune Saw Blip* (new default) and *02 Neptune Saw Blip 2* by Nigel Neptune. The earlier
+  presets move to 03-20; old sessions are renumbered. New: 21 Diode Acid Scream, 22 Ice Chorus
+  Line, 23 Phased Pluck.
+
 ## v0.1.2
 
 **Sound**

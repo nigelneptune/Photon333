@@ -119,6 +119,106 @@ int main()
         }
     }
 
+    // ---- v0.1.3 behaviour checks -----------------------------------------------------
+    {
+        const double fs = 48000.0 * 4.0;
+        const int chunk = 64;                                   // 1/3 ms
+
+        // (c) attack: with TIGHT on, every pluck of a low note must hit at the same moment
+        auto attackSpreadMs = [&] (bool tight)
+        {
+            VoiceParams p; p.phaseReset = tight; p.releaseMs = 10.f;
+            Voice v; v.prepare (fs); v.setParams (p);
+            std::vector<float> b ((size_t) (fs * 0.05));
+            float lo = 1e9f, hi = 0.f;
+            for (int note = 0; note < 24; ++note)
+            {
+                std::fill (b.begin(), b.end(), 0.f);
+                v.noteOn (33, false, false);
+                v.render (b.data(), (int) b.size());
+                float peak = 0.f; for (float x : b) peak = std::max (peak, std::abs (x));
+                size_t i = 0; while (i < b.size() && std::abs (b[i]) < 0.5f * peak) ++i;
+                const float ms = (float) i * 1000.f / (float) fs;
+                if (note > 0) { lo = std::min (lo, ms); hi = std::max (hi, ms); }
+                v.noteOff();
+                for (int k = 0; k < 100 + note * 7; ++k) v.render (b.data(), chunk);        // uneven gaps
+            }
+            return hi - lo;
+        };
+        const float tight = attackSpreadMs (true), loose = attackSpreadMs (false);
+        const bool attackOk = tight < 0.5f;
+        std::printf ("%s attack timing spread: %.2f ms (free-running oscillators: %.2f ms)\n", attackOk ? "ok  " : "FAIL", tight, loose);
+        ok &= attackOk;
+
+        // (d) Sustain works on a held note in every envelope mode and shape
+        for (int m = 0; m < 4; ++m)
+        {
+            auto held = [&] (float sustain)
+            {
+                VoiceParams p; p.envMode = m & 1; p.gateMode = (m & 2) != 0; p.ampSustain = sustain; p.accDecayMs = 30.f; p.mainDecayMs = 60.f;
+                Voice v; v.prepare (fs); v.setParams (p);
+                std::vector<float> b ((size_t) (fs * 0.05));
+                v.noteOn (36, false, false);
+                double s = 0;
+                for (int i = 0; i < 9; ++i) { v.render (b.data(), (int) b.size()); s = 0; for (float x : b) s += (double) x * x; }
+                return 10.0 * std::log10 (s / (double) b.size() + 1e-20);
+            };
+            const double full = held (1.f), half = held (0.5f), none = held (0.f);
+            const bool fine = full - none > 40.0 && full - half > 4.0 && full - half < 8.0;
+            std::printf ("%s sustain mode %d shape %d after 450 ms: 100%% %.1f dB, 50%% %.1f dB, 0%% %.1f dB\n",
+                         fine ? "ok  " : "FAIL", m & 1, m >> 1, full, half, none);
+            ok &= fine;
+        }
+
+        // (e) every distortion type, soft to full drive: finite, controlled level, silent when silent
+        for (int type = 0; type < Pedal::kNumTypes; ++type)
+            for (float drive : { 0.f, 0.5f, 1.f })
+            {
+                Pedal d; d.prepare ((float) fs);
+                PedalParams pp; pp.on = true; pp.type = type; pp.drive = drive; d.setParams (pp);
+                float peak = 0.f, rest = 0.f; bool finite = true;
+                for (int i = 0; i < 96000; ++i)
+                {
+                    const float x = i < 48000 ? 0.5f * std::sin (6.2831853f * 110.f * (float) i / (float) fs) : 0.f;
+                    const float y = d.process (x);
+                    finite &= std::isfinite (y);
+                    if (i > 4000 && i < 48000) peak = std::max (peak, std::abs (y));
+                    if (i > 90000) rest = std::max (rest, std::abs (y));
+                }
+                const bool fine = finite && peak > 0.05f && peak < 1.6f && rest < 0.01f;
+                std::printf ("%s distortion %d drive %.1f: peak %.2f\n", fine ? "ok  " : "FAIL", type, drive, peak);
+                ok &= fine;
+            }
+
+        // (f) chorus / phaser: finite and bounded when on, bit-exact pass-through when off
+        std::vector<float> in (4096), L (4096), R (4096);
+        for (int style = -1; style < Chorus::kNumStyles; ++style)
+        {
+            Chorus ch; Phaser ph;
+            ChorusParams cp; cp.on = style >= 0; cp.style = std::max (0, style); cp.depth = 1.f; cp.mix = 1.f; cp.rateHz = 6.f;
+            PhaserParams pp; pp.on = style >= 0; pp.depth = 1.f; pp.feedback = 1.f; pp.mix = 1.f; pp.rateHz = 8.f;
+            ch.setParams (cp); ph.setParams (pp);
+            ch.prepare (48000.f); ph.prepare (48000.f);
+            float peak = 0.f; bool finite = true, exact = true;
+            for (int block = 0; block < 40; ++block)
+            {
+                for (size_t i = 0; i < in.size(); ++i) in[i] = 0.5f * std::sin (6.2831853f * 0.0023f * (float) i * (1.f + (float) block));
+                L = in;
+                ph.process (L.data(), (int) L.size());
+                ch.process (L.data(), L.data(), R.data(), (int) L.size());
+                for (size_t i = 0; i < in.size(); ++i)
+                {
+                    finite &= std::isfinite (L[i]) && std::isfinite (R[i]);
+                    peak = std::max (peak, std::max (std::abs (L[i]), std::abs (R[i])));
+                    exact &= L[i] == in[i] && R[i] == in[i];
+                }
+            }
+            const bool fine = finite && peak < 2.f && (style >= 0 || exact);
+            std::printf ("%s chorus + phaser %s: peak %.2f\n", fine ? "ok  " : "FAIL", style < 0 ? "off (bit-exact)" : "on", peak);
+            ok &= fine;
+        }
+    }
+
     // ---- FR-777 built-in bank (decoded from the legacy SysEx dump) ----------------
     {
         using namespace Photon::syx777;

@@ -14,8 +14,8 @@ namespace cal
     constexpr float fmOctaves       = 5.f;     // exponential FM depth at full knob
     constexpr float fltOscBOctaves  = 4.f;     // osc B -> cutoff depth at full knob
     constexpr float accentOctaves   = 3.f;     // accent capacitor -> cutoff, full charge
-    constexpr float accentChargeS   = 0.012f;  // accent sweep RC charge at zero resonance ...
-    constexpr float accentChargeRes = 0.085f;  // ... plus this much at full resonance (303: the
+    constexpr float accentChargeS   = 0.003f;  // accent sweep RC charge at zero resonance ...
+    constexpr float accentChargeRes = 0.070f;  // ... plus this much at full resonance (303: the
                                                //     resonance pot also sets the sweep smoothing)
     constexpr float accentDischS    = 0.22f;   // discharge (slower -> consecutive accents stack)
     constexpr float accentEnvBoost  = 0.5f;    // extra env-mod depth on accented steps
@@ -27,8 +27,10 @@ namespace cal
     constexpr float resSpan         = 0.45f;   // Res Max at 1 -> 1.05 * k_crit (self-oscillation)
     constexpr float resMakeup       = 0.9f;    // pass-band compensation per unit normalised loop gain
     constexpr float knee            = 0.8f;    // pre-filter mixer soft-clip knee
-    constexpr float vcaAttackS      = 0.0007f; // declick attack
-    constexpr float fenvAttackS     = 0.0009f; // filter-env attack slew (no cutoff steps / clicks)
+    constexpr float attackTaus      = 3.93f;   // time constants for the 1.02-target attack to reach 1.0
+    constexpr float fenvAttackS     = 0.00025f;// filter-env attack slew: open in 1 ms, no cutoff step
+    constexpr float vcaAccentS      = 0.0003f; // accent level is in place before the attack peaks
+    constexpr float idleLevel       = 1.0e-5f; // -100 dB: below this a released voice goes to sleep
     constexpr float classicVcaT60   = 3.6f;    // 303: VCA decays slowly and is cut by the gate
     constexpr float minReleaseT60   = 0.014f;  // minimum exponential tail after gate-off
     constexpr float rubberMaxS      = 0.045f;  // Rubberduck slew at full knob, env amount at minimum
@@ -59,20 +61,20 @@ void Voice::prepare (double rate)
     for (auto* s : { &sCutOct, &sRes, &sGain, &sFmBA, &sFmAB, &sFmB, &sOd, &sVol, &sLvlA, &sLvlB,
                      &sSubA, &sSubB, &sNoise, &sShapeA, &sShapeB, &sHpfOct, &sPre })
         s->setLength (fast);
-    for (auto* s : { &sSlope, &sBass, &sPhase, &sAmpGate })
+    for (auto* s : { &sSlope, &sBass, &sPhase })
         s->setLength (slow);
 
     droopA.setCutoff (cal::droopHz, fs);
     droopB.setCutoff (cal::droopHz, fs);
     bassLP.setCutoff (120.f, fs);
     dc.prepare (5.f, fs);
-    accChg   = tauCoef (cal::accentChargeS, fs);
     accDis   = tauCoef (cal::accentDischS, fs);
-    ampAtk   = tauCoef (cal::vcaAttackS, fs);
     fAtk     = tauCoef (cal::fenvAttackS, fs);
     ampRelFloor = decayMul (cal::minReleaseT60, fs);
-    ampRel   = std::max (ampRelFloor, decayMul (p.releaseMs * 0.001f, fs));
-    gateCoef = tauCoef (0.0015f, fs);
+    accCoef  = tauCoef (cal::vcaAccentS, fs);
+    susCoef  = tauCoef (0.010f, fs);
+    pedal.setParams (p.pedal);
+    pedal.prepare (fs);
     driftCoef = tauCoef (cal::driftTauS, fs);
     reset();
 }
@@ -82,30 +84,37 @@ void Voice::reset()
     phA = phB = 0.f; lastA = lastB = 0.f; subStateA = subStateB = 1.f;
     droopA.reset(); droopB.reset(); bassLP.reset(); hpf.reset(); dc.reset();
     lp3.reset(); lp7.reset();
-    ampEnv = gateEnv = fEnv = pEnv = accentCap = vcaAccent = vcaAccentSm = rubberState = 0.f;
+    ampEnv = ampDec = fEnv = fDec = fSus = pEnv = accentCap = vcaAccent = vcaAccentSm = rubberState = 0.f;
+    ampDroop = 1.f; ampSus = p.ampSustain; blockPeak = 0.f; idle = false;
+    used3 = used7 = true; hpfOctDone = resDone = -1.f; coefCountdown = 0;
     driftA = driftB = driftTgtA = driftTgtB = 0.f; driftCountdown = 0;
     gate = accented = attacking = fAttacking = gliding = false;
     accentScale = 1.f;
+    pedal.reset();
 
-    setParams (p);
+    applyParams();
     for (auto* s : { &sCutOct, &sRes, &sGain, &sFmBA, &sFmAB, &sFmB, &sOd, &sVol, &sLvlA, &sLvlB,
-                     &sSubA, &sSubB, &sNoise, &sShapeA, &sShapeB, &sSlope, &sHpfOct, &sBass, &sPhase, &sAmpGate, &sPre })
+                     &sSubA, &sSubB, &sNoise, &sShapeA, &sShapeB, &sSlope, &sHpfOct, &sBass, &sPhase, &sPre })
         s->snap (s->target);
     refreshCoefficients();
 }
 
-/** VCA decay per note: 303 Classic holds (slow fixed decay, the gate ends the note);
-    777 Blip uses the Accent/Main decay knobs. Accented blips are no longer choked down
-    to the Accent Decay alone: they keep half of the Main Decay as well. */
+/** Time the VCA takes to fall from the peak to the Sustain level, in every mode.
+    Accented notes keep half of the Main Decay, so an accent never chokes the VCA. */
 static float ampDecayT60 (const VoiceParams& p, bool accent) noexcept
 {
-    if (p.envMode == 0) return cal::classicVcaT60;
     return (accent ? p.accDecayMs + 0.5f * p.mainDecayMs : p.accDecayMs + p.mainDecayMs) * 0.001f;
 }
 
 void Voice::setParams (const VoiceParams& np) noexcept
 {
+    if (np == p) return;                             // nothing moved: skip all the exp / log work
     p = np;
+    applyParams();
+}
+
+void Voice::applyParams() noexcept
+{
     sCutOct.set (std::log2 (std::max (20.f, p.cutoffHz)));
     sRes.set (p.res * (cal::resBase + cal::resSpan * p.resMax));
     sGain.set (p.gainDb);
@@ -123,7 +132,7 @@ void Voice::setParams (const VoiceParams& np) noexcept
     sHpfOct.set (std::log2 (std::max (10.f, p.hpfHz)));
     sBass.set (p.bassBoost ? 0.7f : -0.35f);
     sPhase.set (p.phaseOd ? 1.f : 0.f);
-    sAmpGate.set (p.gateMode ? 1.f : 0.f);
+    pedal.setParams (p.pedal);
 
     // RC glide: the knob is the ~95 % arrival time (3 time constants).
     glideCoef = tauCoef (p.glideMs * 0.001f / 3.f, fs);
@@ -131,16 +140,24 @@ void Voice::setParams (const VoiceParams& np) noexcept
     ampRel    = std::max (ampRelFloor, decayMul (p.releaseMs * 0.001f, fs));
     fEnvMul   = decayMul ((accented ? p.accFltDecayMs : p.fenvDecayMs) * 0.001f, fs);
     ampMul    = decayMul (ampDecayT60 (p, accented), fs);
+    ampAtk    = tauCoef (p.attackMs * 0.001f / cal::attackTaus, fs);
+    // 303 Classic: the held VCA sags slowly, like the original. Gate shape and 777 Blip do not.
+    droopMul  = p.envMode == 0 && ! p.gateMode ? decayMul (cal::classicVcaT60, fs) : 1.f;
 }
 
 void Voice::refreshCoefficients() noexcept
 {
-    hpf.set (std::exp2 (sHpfOct.cur), fs);
+    if (sHpfOct.cur != hpfOctDone) { hpfOctDone = sHpfOct.cur; hpf.set (std::exp2 (hpfOctDone), fs); }
+    gainLin = 0.6f * dbToGain (sGain.cur);
+
+    // Oscillator B only runs while something listens to it.
+    auto live = [] (const Smooth& s) { return ! s.isZero(); };
+    oscBActive = live (sLvlB) || live (sSubB) || live (sFmBA) || live (sFmB) || p.cvType == 2;
 
     // 303 accent sweep: the resonance pot is ganged with the accent smoothing, so at high
     // resonance consecutive accents swell ("wow") instead of snapping.
     const float resN = std::clamp (sRes.cur, 0.f, 1.05f);
-    accChg = tauCoef (cal::accentChargeS + cal::accentChargeRes * resN, fs);
+    if (resN != resDone) { resDone = resN; accChg = tauCoef (cal::accentChargeS + cal::accentChargeRes * resN, fs); }
 
     // Rubberduck: a capacitor on the ENV MOD wiper. Its slew is longest with the env-mod
     // pot low (high source resistance) and fades as the pot is turned up.
@@ -170,16 +187,51 @@ void Voice::noteOn (int note, bool accent, bool slide, float accentAmt) noexcept
         gliding = false;
         curNote = targetNote;
         fAttacking = true;                         // fast slewed attack, then exponential RC decay
+        fSus = p.fltSustain;
         pEnv = 1.f;
         attacking = true;
+        ampSus = p.ampSustain;
+        if (p.phaseReset)
+        {
+            // Every pluck starts at the saw's own edge. Free-running oscillators start each
+            // low note somewhere random in an 18 ms cycle, so the hit lands early or late.
+            phA = phB = 0.f;
+            subStateA = subStateB = -1.f;
+        }
     }
 
     fEnvMul = decayMul ((accent ? p.accFltDecayMs : p.fenvDecayMs) * 0.001f, fs);
     ampMul  = decayMul (ampDecayT60 (p, accent), fs);
     gate = true;
+    idle = false;
 }
 
-void Voice::noteOff() noexcept { gate = false; }
+void Voice::noteOff() noexcept
+{
+    gate = false;
+    attacking = false;                                       // release from wherever the attack got to
+}
+
+void Voice::renderIdle (float* out, int n) noexcept
+{
+    if (! idle)
+    {
+        idle = true;
+        ampEnv = 0.f;
+        lp3.reset(); lp7.reset(); bassLP.reset(); hpf.reset(); dc.reset(); pedal.clear();
+        droopA.reset(); droopB.reset();
+    }
+    for (auto* s : { &sCutOct, &sRes, &sGain, &sFmBA, &sFmAB, &sFmB, &sOd, &sVol, &sLvlA, &sLvlB,
+                     &sSubA, &sSubB, &sNoise, &sShapeA, &sShapeB, &sSlope, &sHpfOct, &sBass, &sPhase, &sPre })
+        s->finish();
+    // The accent capacitor keeps discharging while the voice sleeps.
+    accentCap *= std::pow (1.f - accDis, (float) n);
+    fEnv = fDec = fSus = pEnv = rubberState = 0.f;
+    fAttacking = false;
+    pedal.reset();                                           // settings changed while silent apply at once
+    coefCountdown = 0;
+    std::fill (out, out + n, 0.f);
+}
 
 float Voice::oscWave (float ph, float inc, float shape, float asym) const noexcept
 {
@@ -200,7 +252,11 @@ float Voice::oscWave (float ph, float inc, float shape, float asym) const noexce
 
 void Voice::render (float* out, int n) noexcept
 {
-    const float maxHz = std::min (20000.f, 0.4f * fs);
+    if (! gate && ampEnv < cal::idleLevel && blockPeak < cal::idleLevel) { renderIdle (out, n); return; }
+
+    const float maxHz = std::min (20000.f, 0.4f * fs), invFs = 1.f / fs;
+    const float susStep = susCoef;
+    float peak = 0.f;
 
     for (int i = 0; i < n; ++i)
     {
@@ -228,26 +284,26 @@ void Voice::render (float* out, int n) noexcept
         const float dScale = p.drift * cal::driftCents * 0.01f;
 
         const float noteA = (p.oscAFixed ? 48.f : curNote) + p.oscAPitch + p.oscAFine * 0.01f + lfoPitch + driftA * dScale;
-        const float noteB = (p.oscBFixed ? 48.f : curNote) + p.oscBPitch + p.oscBFine * 0.01f + lfoPitch
-                          + pEnv * p.pmEnvSt + driftB * dScale;
 
         // Exponential (1 V/oct-style) cross-modulation, using last sample's phases.
-        float fA = 440.f * std::exp2 ((noteA - 69.f) / 12.f + sFmBA.next() * cal::fmOctaves * modWave (phB, p.pmShapeBA));
-        float fB = 440.f * std::exp2 ((noteB - 69.f) / 12.f + sFmAB.next() * cal::fmOctaves * modWave (phA, p.pmShapeAB));
-        fA = std::clamp (fA, 0.5f, maxHz);
-        fB = std::clamp (fB, 0.5f, maxHz);
-        const float incA = fA / fs, incB = fB / fs;
+        constexpr float semi = 1.f / 12.f;
+        const float fmBA = oscBActive ? sFmBA.next() * cal::fmOctaves * modWave (phB, p.pmShapeBA) : 0.f;
+        const float incA = std::clamp (440.f * fastExp2 ((noteA - 69.f) * semi + fmBA), 0.5f, maxHz) * invFs;
+        float incB = 0.f, noteB = 0.f;
+        if (oscBActive)
+        {
+            noteB = (p.oscBFixed ? 48.f : curNote) + p.oscBPitch + p.oscBFine * 0.01f + lfoPitch
+                  + pEnv * p.pmEnvSt + driftB * dScale;
+            incB = std::clamp (440.f * fastExp2 ((noteB - 69.f) * semi
+                                                 + sFmAB.next() * cal::fmOctaves * modWave (phA, p.pmShapeAB)), 0.5f, maxHz) * invFs;
+        }
 
         // ---- oscillators ----------------------------------------------------
         const float shapeA = std::clamp (sShapeA.next() + lfoShape, 0.f, 1.f);
-        const float shapeB = std::clamp (sShapeB.next() + lfoShape, 0.f, 1.f);
         const float pwA = cal::squareAsymA - cal::squarePwTrack * std::clamp ((noteA - 48.f) / 36.f, -1.f, 1.f);
-        const float pwB = cal::squareAsymB - cal::squarePwTrack * std::clamp ((noteB - 48.f) / 36.f, -1.f, 1.f);
 
         float a = oscWave (phA, incA, shapeA, pwA);
-        float b = oscWave (phB, incB, shapeB, pwB);
         a -= cal::droopAmount * droopA.process (a);
-        b -= cal::droopAmount * droopB.process (b);
 
         auto subBlep = [] (float ph, float inc, float state)
         {
@@ -256,8 +312,16 @@ void Voice::render (float* out, int n) noexcept
             return 0.f;
         };
         const float subA = subStateA + subBlep (phA, incA, subStateA);
-        const float subB = subStateB + subBlep (phB, incB, subStateB);
 
+        float b = 0.f, subB = 0.f;
+        if (oscBActive)
+        {
+            const float shapeB = std::clamp (sShapeB.next() + lfoShape, 0.f, 1.f);
+            const float pwB = cal::squareAsymB - cal::squarePwTrack * std::clamp ((noteB - 48.f) / 36.f, -1.f, 1.f);
+            b = oscWave (phB, incB, shapeB, pwB);
+            b -= cal::droopAmount * droopB.process (b);
+            subB = subStateB + subBlep (phB, incB, subStateB);
+        }
         lastA = a; lastB = b;
 
         phA += incA;
@@ -270,10 +334,11 @@ void Voice::render (float* out, int n) noexcept
         if (phB >= 1.f) { phB -= 1.f; subStateB = -subStateB; }
 
         // ---- pre-filter mixer, Devilfish pre-drive, soft knee --------------------
-        float mix = a * sLvlA.next() + 0.8f * subA * sSubA.next()
-                  + b * sLvlB.next() + 0.8f * subB * sSubB.next()
-                  + 0.7f * rng.bipolar() * sNoise.next();
-        mix *= 0.6f * dbToGain (sGain.next());
+        float mix = a * sLvlA.next() + 0.8f * subA * sSubA.next();
+        if (oscBActive) mix += b * sLvlB.next() + 0.8f * subB * sSubB.next();
+        if (! sNoise.isZero()) mix += 0.7f * rng.bipolar() * sNoise.next();
+        if (sGain.moving()) gainLin = 0.6f * dbToGain (sGain.next());
+        mix *= gainLin;
 
         const float pd = sPre.next();
         if (pd > 1.0e-4f)
@@ -292,14 +357,18 @@ void Voice::render (float* out, int n) noexcept
         {
             fEnv += (1.02f - fEnv) * fAtk;
             if (fEnv >= 1.f) { fEnv = 1.f; fAttacking = false; }
+            fDec = fEnv;
         }
         else
         {
-            fEnv *= fEnvMul;                         // exponential RC discharge, never a hard cut
+            fDec *= fEnvMul;                         // exponential RC discharge, never a hard cut
+            if (gate) fSus += (p.fltSustain - fSus) * susStep;
+            else      fSus *= fEnvMul;               // after the gate the sustain part decays too
+            fEnv = fSus + (1.f - fSus) * shaped (fDec);
         }
 
         const float accMul = p.accPlus ? cal::accPlusMul : 1.f;
-        const float accDrive = accented ? fEnv * p.fltAccent * accentScale : 0.f;
+        const float accDrive = accented ? fDec * p.fltAccent * accentScale : 0.f;
         accentCap += (accDrive - accentCap) * (accDrive > accentCap ? accChg : accDis);
 
         // ---- filter cutoff (octave domain) --------------------------------------
@@ -317,14 +386,19 @@ void Voice::render (float* out, int n) noexcept
         if (p.cvType == 1)      cutOct += p.cvAmt * keyOct;
         else if (p.cvType == 2) cutOct += -p.cvAmt * keyOct + 0.25f * p.cvAmt * lastB;
 
-        const float fc = std::clamp (std::exp2 (cutOct), 20.f, maxHz);
+        const float fc = std::clamp (fastExp2 (cutOct), 20.f, maxHz);
         lastFc = fc;
 
         const float res = sRes.next();
-        const float y3 = lp3.process (mix, fc, res, fs, cal::resMakeup);
-        const float y7 = lp7.process (mix, fc, res, fs, cal::resMakeup);
+        // Only the selected ladder runs; both run during the 30 ms slope crossfade.
         const float xf = sSlope.next();
-        float y = y3 + xf * (y7 - y3);
+        const bool need3 = xf < 1.f, need7 = xf > 0.f;
+        const float y3 = need3 ? lp3.process (mix, fc, res, fs, cal::resMakeup) : 0.f;
+        const float y7 = need7 ? lp7.process (mix, fc, res, fs, cal::resMakeup) : 0.f;
+        if (used3 && ! need3) lp3.reset();
+        if (used7 && ! need7) lp7.reset();
+        used3 = need3; used7 = need7;
+        float y = y3 * (1.f - xf) + y7 * xf;
 
         // ---- bass response ----------------------------------------------------
         y += sBass.next() * bassLP.process (y);
@@ -337,7 +411,7 @@ void Voice::render (float* out, int n) noexcept
             const float d = 1.f + 40.f * od * od;
             const float x = d * y;
             const float diode = x > 0.f ? fastTanh (x) : 0.85f * fastTanh (0.7f * x);
-            const float fold  = std::sin (0.9f * x) * 0.9f;
+            const float fold  = ph > 0.f ? std::sin (0.9f * x) * 0.9f : 0.f;
             const float wet   = (diode + ph * (fold - diode)) * (1.f + 0.5f * od);
             y += std::min (1.f, od * 6.f) * (wet - y);
         }
@@ -346,32 +420,39 @@ void Voice::render (float* out, int n) noexcept
         if (attacking)
         {
             ampEnv += (1.02f - ampEnv) * ampAtk;
-            if (ampEnv >= 1.f) { ampEnv = 1.f; attacking = false; }
+            if (ampEnv >= 1.f) { ampEnv = ampDec = ampDroop = 1.f; attacking = false; }
+        }
+        else if (gate)
+        {
+            // decay from the peak to Sustain, then hold (303 Classic also sags slowly)
+            ampDec   *= ampMul;
+            ampDroop *= droopMul;
+            ampSus   += (p.ampSustain - ampSus) * susStep;
+            ampEnv    = (ampSus + (1.f - ampSus) * shaped (ampDec)) * ampDroop;
         }
         else
         {
-            ampEnv *= gate ? ampMul : ampRel;
+            ampEnv *= ampRel;
         }
-        // Gate shape: fast rise, but the fall uses the same exponential release tail.
-        if (gate) gateEnv += (1.f - gateEnv) * gateCoef;
-        else      gateEnv *= ampRel;
-        vcaAccentSm += (vcaAccent - vcaAccentSm) * gateCoef;
-
-        const float env = ampEnv + sAmpGate.next() * (gateEnv - ampEnv);
-        y *= env * (1.f + vcaAccentSm + cal::vcaStack * accentCap);
+        vcaAccentSm += (vcaAccent - vcaAccentSm) * accCoef;
+        y *= ampEnv * (1.f + vcaAccentSm + cal::vcaStack * accentCap);
 
         // ---- output stage: HPF, DC block, volume, guards ---------------------------
         sHpfOct.next();
         y = hpf.process (y);
-        y = dc.process (y) * sVol.next();
+        y = dc.process (y);
+        if (pedal.active()) y = pedal.process (y);
+        y *= sVol.next();
 
         if (! isSane (y) || ! lp3.sane() || ! lp7.sane() || ! std::isfinite (rubberState))
         {
-            lp3.reset(); lp7.reset(); hpf.reset(); dc.reset(); bassLP.reset();
+            lp3.reset(); lp7.reset(); hpf.reset(); dc.reset(); bassLP.reset(); pedal.clear();
             rubberState = 0.f;
             y = 0.f;
         }
         out[i] = std::clamp (y, -4.f, 4.f);
+        peak = std::max (peak, std::abs (y));
     }
+    blockPeak = peak;
 }
 } // namespace Photon::dsp

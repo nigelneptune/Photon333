@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cmath>
 
+bool runStateTests();                                             // StateTest.cpp
+
 static void setParam (PhotonProcessor& p, const char* id, float plain)
 {
     if (auto* rp = p.apvts.getParameter (id))
@@ -24,13 +26,13 @@ int main()
     constexpr float maxPeakDb = -6.0f, minPeakDb = -40.0f;
 
     PhotonProcessor probe;
-    const int n = probe.getNumPrograms();
+    const int n = probe.numPresets();
     std::printf ("Preset headroom (48 kHz, 0 dB boost, limiter off, 8 s each). Limit %.1f dBFS\n", maxPeakDb);
 
     for (int i = 0; i < n; ++i)
     {
         PhotonProcessor proc;
-        proc.setCurrentProgram (i);
+        proc.loadPreset (i);
         setParam (proc, pid::seqSync, 0.f);
         setParam (proc, pid::seqRun, 1.f);
         setParam (proc, pid::outBoost, 0.f);
@@ -62,10 +64,11 @@ int main()
         const float rmsDb = 10.f * (float) std::log10 (sumSq / (double) std::max (1L, count) + 1e-20);
         const bool fine = pkDb <= maxPeakDb && pkDb >= minPeakDb;
         std::printf ("%s %-32s peak %6.1f dBFS  rms %6.1f dBFS  (suggest volume %+5.1f dB)\n",
-                     fine ? "ok  " : "FAIL", proc.getProgramName (i).toRawUTF8(), pkDb, rmsDb,
+                     fine ? "ok  " : "FAIL", proc.presetName (i).toRawUTF8(), pkDb, rmsDb,
                      proc.apvts.getRawParameterValue (pid::volume)->load() + (-7.0f - pkDb));
         ok &= fine;
     }
-    std::printf (ok ? "\nALL PRESETS HAVE HEADROOM\n" : "\nPRESET HEADROOM CHECK FAILED\n");
+    ok &= runStateTests();
+    std::printf (ok ? "\nALL PRESETS HAVE HEADROOM, PROJECT RECALL OK\n" : "\nPROCESSOR CHECK FAILED\n");
     return ok ? 0 : 1;
 }

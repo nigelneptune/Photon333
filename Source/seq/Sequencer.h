@@ -53,6 +53,8 @@ struct PatternBank
 {
     std::array<std::array<std::atomic<uint32_t>, kMaxSteps>, kNumPatterns> steps;
 
+    std::array<juce::String, kNumPatterns> names;   // library pattern loaded into each slot (message thread only)
+
     PatternBank() { clearAll(); }
     Step get (int pat, int idx) const noexcept { return Step::unpack (steps[(size_t) pat][(size_t) idx].load (std::memory_order_relaxed)); }
     void set (int pat, int idx, const Step& s) noexcept { steps[(size_t) pat][(size_t) idx].store (s.pack(), std::memory_order_relaxed); }

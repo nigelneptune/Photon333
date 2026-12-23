@@ -119,6 +119,12 @@ const Skin& getSkin (int index)
     return skins[(size_t) juce::jlimit (0, kNumSkins - 1, index)];
 }
 
+const Skin& skinOf (juce::Component& c)
+{
+    if (auto* lf = dynamic_cast<SkinLookAndFeel*> (&c.getLookAndFeel())) return lf->skin();
+    return getSkin (0);
+}
+
 juce::StringArray skinNames() { return { "Neptune Blue", "Neptune Green", "Classic 1997", "2026 Reissue", "Hardware Edition", "Neptune Ice" }; }
 
 int migrateSkinIndex (int savedIndex, const juce::String& savedVersion)

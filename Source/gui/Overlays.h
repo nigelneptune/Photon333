@@ -26,6 +26,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void visibilityChanged() override;
 private:
     void timerCallback() override { repaint(); }
     juce::Rectangle<int> card() const;
@@ -42,6 +43,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh();
+    void open (bool show);                                  // restores the last category, tag and pattern
     void mouseDown (const juce::MouseEvent&) override;
 private:
     int getNumRows() override { return (int) filtered.size(); }

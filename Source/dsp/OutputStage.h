@@ -33,21 +33,21 @@ public:
         limiterOn = limiter;
     }
 
-    /** mono -> L/R (R may be nullptr for a mono bus). */
-    void process (const float* mono, float* L, float* R, int n) noexcept
+    /** Stereo in (identical channels when the chorus is off) -> L/R (R may be nullptr for a mono bus). */
+    void process (const float* inL, const float* inR, float* L, float* R, int n) noexcept
     {
         for (int i = 0; i < n; ++i)
         {
-            const float m = mono[i] * boost.next();
+            const float b = boost.next(), ml = inL[i] * b, mr = inR[i] * b, m = 0.5f * (ml + mr);
 
             delay[(size_t) widx] = m;
             int ridx = widx - delaySamples; if (ridx < 0) ridx += (int) delay.size();
-            widx = (widx + 1) % (int) delay.size();
+            widx = (widx + 1) & ((int) delay.size() - 1);              // size is a power of two
             const float d = delay[(size_t) ridx];
             const float hp = d - sideHpLp.process (d);                   // keep lows mono
             const float s = hp * width.next();
 
-            float l = m + s, r = m - s;
+            float l = ml + s, r = mr - s;
 
             if (limiterOn)
             {

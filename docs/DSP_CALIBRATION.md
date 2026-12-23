@@ -184,6 +184,20 @@ as shape targets, not absolutes.
 | `squarePwTrack` | 0.022 | [E] | Square pulse width narrows with pitch |
 | `rubberMaxS` | 45 ms | [E] | Rubberduck slew, scaled by `(1 - 0.75·envAmount)` |
 
+### v0.1.3 changes
+
+| Constant | v0.1.2 | v0.1.3 | Why |
+|---|---|---|---|
+| `fenvAttackS` | 0.9 ms | 0.25 ms | filter open in about 1 ms, so the hit is not late |
+| `accentChargeS` / `accentChargeRes` | 12 ms + 85 ms x res | 3 ms + 70 ms x res | accents hit first, then swell |
+| amp attack | 0.7 / 1.5 ms tau | `amp_attack` knob, 1 ms to full level | same attack in Env and Gate shapes |
+
+All grade [E]. The oscillator phase restarts on each plucked note (`osc_retrig`): with free-running
+phase a 55 Hz note could start anywhere in an 18 ms cycle. `PhotonDspTest` measures both.
+
+Latency is now measured with an impulse through the decimator only, because the voice writes
+directly into the oversampled buffer and the up-sampling filters are never used.
+
 ### Headroom policy
 Photon behaves like a hardware instrument: factory presets peak at or below **-6 dBFS** at
 0 dB Output Boost (enforced by `PhotonPresetTest` in CI). The safety limiter ceiling is

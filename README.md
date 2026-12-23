@@ -1,4 +1,4 @@
-# Neptune Photon 333 (v0.1.2)
+# Neptune Photon 333 (v0.1.3)
 
 **Neptune Precision AudioWare · Planet Neptune Enterprises**
 
@@ -9,11 +9,17 @@ and left-to-right workflow are modelled on the Future Retro FR-777 (2026 reissue
 code, firmware, samples or artwork. "FR-777" and "Future Retro" are trademarks of their
 owner, and the names appear here only to describe compatibility of workflow.
 
-## Envelopes, accent and mods (v0.1.2)
+## Envelopes, accent and mods
 
 * **Envelope Mode**: *303* (default) holds the VCA while the gate is open with a slow
   exponential sag, so tied and slid lines sing; *Blip* is the 777's short analog blip,
   set by Accent Decay + Main Decay. Both end every note with an exponential tail (no cliff).
+* **Attack, Sustain, Curve** (v0.1.3): the VCA falls from its peak to **Sustain** over Accent
+  Decay + Main Decay, in both modes and in the Gate shape, then **Release** starts when the
+  note ends. Sustain 100 % holds the note; lower it to make long notes short. The Mode and
+  Shape switches move Sustain to their natural setting unless you have set it yourself.
+  **Flt Sustain** does the same for the filter envelope. **TIGHT** restarts the oscillators
+  on every pluck.
 * **Legato / slide** never retriggers the filter envelope, the VCA or the accent sweep, so
   cranked drive and resonance give a sustained scream instead of repeated plucks.
 * **Accent** stacks on the sweep capacitor (charge time grows with Resonance, like the
@@ -35,7 +41,7 @@ owner, and the names appear here only to describe compatibility of workflow.
                                                            │  + accent capacitor (stacking) + keytrack Normal/Warp
                                                            │  + Osc B audio-rate mod + LFO
    ── voice runs at HQ 4x or Eco 2x oversampling (latency always reported as HQ; Eco is delay-compensated) ──
-   ── output: Boost 0/+6/+12 dB ─► Width (0 % = mono; mono-sum exact) ─► Safety limiter (-0.3 dBFS) ──
+   ── output: Boost 0/+6/+12 dB ─► Width (0 % = mono; mono-sum exact) ─► Safety limiter (-1 dBFS) ──
 ```
 
 Sequencer/MIDI: 64-step sequencer (host-synced or internal clock), or MIDI notes (mono,
@@ -48,14 +54,22 @@ sequencer runs with **Key Trans** on, incoming MIDI notes transpose the pattern
 | Row | Sections |
 |---|---|
 | Header | Neptune emblem (About) · A / B / A>B comparator · factory preset menu · skin menu · MENU |
-| 1 | **Oscillator A** (Control, Pitch, Fine, Shape, Level, Sub Level) · **Decay** (Accent, Main) · **Amplifier** (Shape, Bass, Gain Type, Overdrive, Accent, Release, Volume) |
+| 1 | **Oscillator A** (Control, Pitch, Fine, Shape, Level, Sub Level) · **Decay** (Accent, Main) · **Amplifier** (Shape, Bass, Gain Type, Overdrive, Accent, Sustain, Release, Volume) |
 | 2 | **Oscillator B** (Control, Pitch, Detune, Shape, Level, Sub Level, Sync) · **Noise / Drift** · **Filter** (Gain, Slope 3/7, Cutoff, Resonance, Res Max, Accent, HPF Cutoff) |
 | 3 | **Glide** · **Pitch Modulation** · **Filter Modulation** · **LFO** |
+| 4 | **Envelope** (Mode, Attack, Curve, Flt Sustain, Acc Flt Decay, Tight) / **Monitor** (waveform + envelopes, PWR) / **777 / 303 Mods** / **Perform** / **Output** (Boost, Limiter, Width, Quality) |
+| 5 | **Distortion** (On, Type, Drive, Tone, Mix, Trim) / **Chorus** (On, Style, Rate, Depth, Blend) / **Phaser** (On, Rate, Depth, Feedback, Mix) / **Master FX** bypass |
 | Strip | **Clock** (Run, Host Sync, Tempo, Swing, Humanize) · **Pattern** (Rate, Length, Chain 1-8, Transpose, Key Trans) · **Information** OLED · **Remix** (X, Active, Y) · **Edit** · **Step Editor** (Gate, Note, Octave, Accent, Slide, Tie, Prob, Ratchet) · **Pattern Select** 1-16 |
 | Tools | Undo · Redo · Nudge < > · RND + scale / root / density · Bake Remix · Browse · Import .syx · Drag MIDI |
 
+**Basic Mode** (BASIC button or menu) swaps to a lean panel: Mode, Slope, Wave, Osc B Mix, Cutoff,
+Resonance, Env Amount, Decay, Accent, Slide, Amp Decay, Sustain, Level, sixteen step lights,
+transport and effect switches. Both views drive the same parameters.
+
 **Step editor.**
 * Click to toggle Gate, Accent, Slide or Tie, and click to cycle Ratchet.
+* Drag sideways along **Accent**, **Slide** or **Tie** to paint a run of steps. The first cell
+  decides: start on an empty cell to paint, on a lit one to erase.
 * Drag vertically to set Note, Octave or Probability.
 * **Drag right across the Gate lane** to hold a note over several steps (ties). Tie is not
   Slide: a tie sustains the same note with no new attack.
@@ -115,9 +129,12 @@ All IDs are in `Source/Parameters.h` and are identical across VST3/AU. **Never r
 v0.1.1 only *appended* IDs: `osc_drift amp_release out_boost out_limiter out_width os_mode
 seq_humanize seq_chain rnd_scale rnd_root rnd_density`. v0.1.2 appended `env_mode acc_fltDecay
 pre_drive mod_rubber mod_envPlus mod_accPlus mod_zeroGlide man_accent man_slide`.
+v0.1.3 appended `amp_attack amp_sustain fenv_sustain env_curve osc_retrig fx_bypass`, `fx_dist*`,
+`fx_ch*` and `fx_ph*`.
 
 The saved state is the APVTS tree plus these children: `PATTERNS`, `MIDIMAP`, `AB` and
-`IMPORTED`, and the properties `skin`, `editorScale` and `version`. v0.1.0 sessions load
+`IMPORTED`, and properties for the skin, window scale, preset, Basic Mode, monitor power, step page and last
+library selection, plus `version`. v0.1.0 sessions load
 unchanged, and their skin choice is migrated. Sessions saved before v0.1.2 load in **777 Blip**
 envelope mode with every mod off, so they keep sounding as they did.
 
@@ -125,29 +142,35 @@ envelope mode with every mod off, so they keep sounding as they did.
 
 All presets ship at 0 dB Output Boost and peak at or below **-6 dBFS** (checked in CI by
 `PhotonPresetTest`), leaving hardware-style headroom. The +6 / +12 dB boosts stay in the menu.
-The default sound on first load is **11 Creamy Blip**.
-1. Dry Saw Pillar
-2. Dry Square Pillar
-3. Classic 303 Rain
-4. Squelch Walk
-5. 7-Pole Sub Anchor
-6. Acid Stab & Decay
-7. FM Laser Bass
-8. Hard Sync Screamer
-9. Liquid Slide Lead
-10. Percussive Zap
-11. Creamy Blip (default)
-12. Creamy Blip Deep
-13. Creamy Blip Rolling
-14. Creamy Blip Accent Swell (Accent+)
-15. Creamy Blip Rubberduck
-16. Creamy Blip 7-Pole
-17. Creamy Blip Squelch Drive (pre-filter drive)
-18. Creamy Blip Sub Pluck
+The default sound on first load is **01 Neptune Saw Blip**.
+1. Neptune Saw Blip (default, by Nigel Neptune)
+2. Neptune Saw Blip 2 (by Nigel Neptune; Osc A is Fixed, so it plays one pitch)
+3. Dry Saw Pillar
+4. Dry Square Pillar
+5. Classic 303 Rain
+6. Squelch Walk
+7. 7-Pole Sub Anchor
+8. Acid Stab & Decay
+9. FM Laser Bass
+10. Hard Sync Screamer
+11. Liquid Slide Lead
+12. Percussive Zap
+13. Creamy Blip
+14. Creamy Blip Deep
+15. Creamy Blip Rolling
+16. Creamy Blip Accent Swell (Accent+)
+17. Creamy Blip Rubberduck
+18. Creamy Blip 7-Pole
+19. Creamy Blip Squelch Drive (pre-filter drive)
+20. Creamy Blip Sub Pluck
+21. Diode Acid Scream (distortion)
+22. Ice Chorus Line (chorus)
+23. Phased Pluck (phaser)
 
 The two *Pillar* presets are dry, mono (0 % width) reference tones: one held C2 note over
 16 tied steps. Patterns are written in a small text DSL in `Source/Presets.cpp`, for
 example `"A1 ~ A1a A2s - C2r3p70"` (`~` = tie, `-` = rest).
+
 ## Real-time safety
 
 `processBlock` makes no allocations and takes no locks. It does no I/O and no
@@ -181,7 +204,7 @@ and `auval -strict` on macOS, then uploads the plugins as workflow artefacts.
 
 Codes: manufacturer `Nptn`, plugin `Ph33`, bundle `com.planetneptune.photon333`.
 
-## Known limitations (v0.1.2)
+## Known limitations
 
 * There is no external audio or CV input yet; it needs a sidechain bus.
 * FR-777 **song** dumps are detected but not imported.

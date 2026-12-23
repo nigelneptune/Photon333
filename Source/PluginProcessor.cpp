@@ -26,7 +26,10 @@ struct PhotonProcessor::RawParams
                        *remixOn, *remixX, *remixY,
                        *drift, *release, *boost, *limiter, *width, *osMode, *human, *chain,
                        *envMode, *accFltDecay, *preDrive, *rubber, *envPlus, *accPlus, *zeroGlide,
-                       *manAccent, *manSlide;
+                       *manAccent, *manSlide,
+                       *attack, *ampSustain, *fltSustain, *envCurve, *retrig, *fxBypass,
+                       *distOn, *distType, *distDrive, *distTone, *distMix, *distTrim,
+                       *chOn, *chStyle, *chRate, *chDepth, *chMix, *phOn, *phRate, *phDepth, *phFb, *phMix;
 };
 
 PhotonProcessor::PhotonProcessor()
@@ -36,7 +39,7 @@ PhotonProcessor::PhotonProcessor()
     for (auto& c : ccMap) c.store (-1);
     paramList = getParameters();
     cacheParams();
-    setCurrentProgram (Photon::kDefaultProgram);
+    loadPreset (Photon::kDefaultProgram);
     history.clear();
     startTimerHz (60);
 }
@@ -75,6 +78,14 @@ void PhotonProcessor::cacheParams()
     r.envMode = r.get (s, pid::envMode);    r.accFltDecay = r.get (s, pid::accFltDecay); r.preDrive = r.get (s, pid::preDrive);
     r.rubber = r.get (s, pid::modRubber);   r.envPlus = r.get (s, pid::modEnvPlus);  r.accPlus = r.get (s, pid::modAccPlus);
     r.zeroGlide = r.get (s, pid::modZeroGlide); r.manAccent = r.get (s, pid::manAccent); r.manSlide = r.get (s, pid::manSlide);
+    r.attack = r.get (s, pid::ampAttack);   r.ampSustain = r.get (s, pid::ampSustain); r.fltSustain = r.get (s, pid::fenvSustain);
+    r.envCurve = r.get (s, pid::envCurve);  r.retrig = r.get (s, pid::oscRetrig);    r.fxBypass = r.get (s, pid::fxBypass);
+    r.distOn = r.get (s, pid::distOn);      r.distType = r.get (s, pid::distType);   r.distDrive = r.get (s, pid::distDrive);
+    r.distTone = r.get (s, pid::distTone);  r.distMix = r.get (s, pid::distMix);     r.distTrim = r.get (s, pid::distTrim);
+    r.chOn = r.get (s, pid::chorusOn);      r.chStyle = r.get (s, pid::chorusStyle); r.chRate = r.get (s, pid::chorusRate);
+    r.chDepth = r.get (s, pid::chorusDepth); r.chMix = r.get (s, pid::chorusMix);
+    r.phOn = r.get (s, pid::phaserOn);      r.phRate = r.get (s, pid::phaserRate);   r.phDepth = r.get (s, pid::phaserDepth);
+    r.phFb = r.get (s, pid::phaserFb);      r.phMix = r.get (s, pid::phaserMix);
 }
 
 bool PhotonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -84,8 +95,30 @@ bool PhotonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
         && layouts.getMainInputChannelSet().isDisabled();
 }
 
+/** The voice writes straight into the oversampled buffer, so only the decimator delays the
+    sound. JUCE reports up + down together; measuring the way down keeps notes on the beat. */
+static int measureDecimatorLatency (juce::dsp::Oversampling<float>& os, int factor, int block)
+{
+    juce::AudioBuffer<float> b (1, block);
+    juce::dsp::AudioBlock<float> base (b.getArrayOfWritePointers(), 1, (size_t) block);
+    int best = 0; float peak = 0.f;
+    for (int seen = 0; seen < 1024; seen += block)
+    {
+        b.clear();
+        float* d = os.processSamplesUp (base).getChannelPointer (0);
+        std::fill (d, d + block * factor, 0.f);
+        if (seen == 0) d[0] = 1.f;
+        os.processSamplesDown (base);
+        for (int i = 0; i < block; ++i)
+            if (std::abs (b.getSample (0, i)) > peak) { peak = std::abs (b.getSample (0, i)); best = seen + i; }
+    }
+    os.reset();
+    return best;
+}
+
 void PhotonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    samplesPerBlock = juce::jmax (1, samplesPerBlock);
     using OS = juce::dsp::Oversampling<float>;
     osHQ  = std::make_unique<OS> (1, 2, OS::filterHalfBandFIREquiripple, true,  true);   // 4x, max quality
     osEco = std::make_unique<OS> (1, 1, OS::filterHalfBandFIREquiripple, false, true);   // 2x, light
@@ -93,20 +126,28 @@ void PhotonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     osEco->initProcessing ((size_t) samplesPerBlock);
     osHQ->reset(); osEco->reset();
 
-    const int latHQ  = juce::roundToInt (osHQ->getLatencyInSamples());
-    const int latEco = juce::roundToInt (osEco->getLatencyInSamples());
+    const int latHQ  = measureDecimatorLatency (*osHQ, 4, samplesPerBlock);
+    const int latEco = measureDecimatorLatency (*osEco, 2, samplesPerBlock);
     ecoDelayLen = juce::jmax (0, latHQ - latEco);
     ecoDelay.assign ((size_t) (ecoDelayLen + 1), 0.f);
     ecoDelayPos = 0;
     setLatencySamples (latHQ);                       // constant in both modes
 
-    mono.setSize (1, samplesPerBlock, false, true, false);
+    mono.setSize (2, samplesPerBlock, false, true, false);      // channel 1: right side after the chorus
 
     osActive.store (raw->osMode->load() > 0.5f ? 1 : 0);
     osFadeState = Fade::Idle; osFade = 1.f;
     osFadeStep = 1.f / (float) juce::jmax (1.0, 0.006 * sampleRate);   // 6 ms fade
 
+    // Start from the real settings, so nothing glides in from defaults after a project load.
+    dsp::VoiceParams vp; SeqSettings ss; int lr = 0, ls = 0;
+    readParams (vp, ss, lr, ls);
+    voice.setParams (vp);
     voice.prepare (sampleRate * (osActive.load() == 1 ? 4.0 : 2.0));
+    readFxParams();
+    phaser.prepare ((float) sampleRate);
+    chorus.prepare ((float) sampleRate);
+    silentRun = 0;
     output.prepare (sampleRate, samplesPerBlock);
     sequencer.prepare (sampleRate);
     numHeld = 0; keyTranspose = 0; freePpq = 0.0;
@@ -141,11 +182,32 @@ void PhotonProcessor::readParams (dsp::VoiceParams& v, SeqSettings& s, int& lfoR
     v.rubber = f (r.rubber); v.envPlus = f (r.envPlus) > 0.5f; v.accPlus = f (r.accPlus) > 0.5f;
     v.zeroGlide = f (r.zeroGlide) > 0.5f; v.manAccent = f (r.manAccent) > 0.5f; v.manSlide = f (r.manSlide) > 0.5f;
 
+    v.attackMs = f (r.attack); v.ampSustain = f (r.ampSustain); v.fltSustain = f (r.fltSustain);
+    v.envCurve = f (r.envCurve); v.phaseReset = f (r.retrig) > 0.5f;
+    v.pedal.on = f (r.distOn) > 0.5f && f (r.fxBypass) < 0.5f;
+    v.pedal.type = i (r.distType); v.pedal.drive = f (r.distDrive); v.pedal.tone = f (r.distTone);
+    v.pedal.mix = f (r.distMix); v.pedal.trimDb = f (r.distTrim);
+
     s.run = f (r.run) > 0.5f; s.hostSync = f (r.hostSync) > 0.5f; s.tempo = f (r.tempo);
     s.swing = f (r.swing); s.rate = i (r.rate); s.length = i (r.length); s.pattern = i (r.pattern) - 1;
     s.transpose = i (r.trans); s.remix = f (r.remixOn) > 0.5f; s.remixX = f (r.remixX); s.remixY = f (r.remixY);
     s.humanize = f (r.human); s.chain = i (r.chain);
     lfoRate = i (r.lfoRate); lfoShape = i (r.lfoShape);
+}
+
+void PhotonProcessor::readFxParams() noexcept
+{
+    auto& r = *raw;
+    auto f = [] (std::atomic<float>* a) { return a->load (std::memory_order_relaxed); };
+    const bool enabled = f (r.fxBypass) < 0.5f;
+    dsp::PhaserParams ph;
+    ph.on = enabled && f (r.phOn) > 0.5f; ph.rateHz = f (r.phRate); ph.depth = f (r.phDepth);
+    ph.feedback = f (r.phFb); ph.mix = f (r.phMix);
+    phaser.setParams (ph);
+    dsp::ChorusParams ch;
+    ch.on = enabled && f (r.chOn) > 0.5f; ch.style = (int) std::lround (f (r.chStyle));
+    ch.rateHz = f (r.chRate); ch.depth = f (r.chDepth); ch.mix = f (r.chMix);
+    chorus.setParams (ch);
 }
 
 float PhotonProcessor::lfoValue (double ppq, int rate, int shape) const noexcept
@@ -168,6 +230,35 @@ float PhotonProcessor::lfoValue (double ppq, int rate, int shape) const noexcept
     }
 }
 
+bool PhotonProcessor::isHeld (int note) const noexcept
+{
+    for (int k = 0; k < numHeld; ++k) if (held[(size_t) k] == note) return true;
+    return false;
+}
+
+/** Handles all messages that share one timestamp. Hosts may send "next note on" before
+    "last note off" for back-to-back notes; taken literally that is an overlap, which would
+    slide instead of plucking. So notes that end right here are released first. */
+void PhotonProcessor::handleMidiGroup (juce::MidiBufferIterator begin, juce::MidiBufferIterator end, bool seqOwnsVoice) noexcept
+{
+    std::array<uint8_t, 128> done {};
+    for (auto it = begin; it != end; ++it)
+    {
+        const auto m = (*it).getMessage();
+        if (m.isNoteOff() && isHeld (m.getNoteNumber()))
+        {
+            handleMidi (m, seqOwnsVoice);
+            ++done[(size_t) m.getNoteNumber()];
+        }
+    }
+    for (auto it = begin; it != end; ++it)
+    {
+        const auto m = (*it).getMessage();
+        if (m.isNoteOff() && done[(size_t) m.getNoteNumber()] > 0) { --done[(size_t) m.getNoteNumber()]; continue; }
+        handleMidi (m, seqOwnsVoice);
+    }
+}
+
 void PhotonProcessor::handleMidi (const juce::MidiMessage& m, bool seqOwnsVoice) noexcept
 {
     if (m.isNoteOn())
@@ -175,7 +266,7 @@ void PhotonProcessor::handleMidi (const juce::MidiMessage& m, bool seqOwnsVoice)
         const int note = m.getNoteNumber();
         if (seqOwnsVoice && raw->keyTrans->load() > 0.5f) { keyTranspose = note - 60; return; }
 
-        const bool legato = numHeld > 0;
+        const bool legato = numHeld > 0 && ! isHeld (note);           // repeating a key always plucks
         if (numHeld < (int) held.size()) held[(size_t) numHeld++] = note;
         heldAccent = m.getVelocity() >= 100;                          // velocity >= 100 -> accent
         voice.noteOn (note, heldAccent, legato);                      // overlapping notes slide (303-style)
@@ -235,6 +326,7 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     {
         numHeld = 0; keyTranspose = 0;
         voice.noteOff(); voice.reset();
+        phaser.reset(); chorus.reset();
     }
     if (seqResetRequest.exchange (false))
     {
@@ -245,6 +337,7 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     dsp::VoiceParams vp; SeqSettings ss; int lfoRate = 4, lfoShape = 0;
     readParams (vp, ss, lfoRate, lfoShape);
     voice.setParams (vp);
+    readFxParams();
 
     static constexpr float boostDb[] = { 0.f, 6.f, 12.f };
     output.setTargets (boostDb[juce::jlimit (0, 2, (int) std::lround (raw->boost->load()))],
@@ -277,10 +370,12 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     auto& os = osActive.load (std::memory_order_relaxed) == 1 ? *osHQ : *osEco;
     const int osMul = osActive.load (std::memory_order_relaxed) == 1 ? 4 : 2;
 
-    mono.clear (0, 0, n);
+    // The voice overwrites the oversampled buffer, so there is nothing to upsample. Passing a
+    // single zero sample returns that buffer without running the up-filters over the block.
     juce::dsp::AudioBlock<float> base (mono.getArrayOfWritePointers(), 1, (size_t) n);
-    auto up = os.processSamplesUp (base);
-    float* osData = up.getChannelPointer (0);
+    mono.setSample (0, 0, 0.f);
+    float* osData = os.processSamplesUp (base.getSubBlock (0, 1)).getChannelPointer (0);
+    bool sounding = false;
 
     const double ppqPerSample = bpm / 60.0 / getSampleRate();
     const double lfoBase = (ht.hasHost && ht.playing) ? ht.ppq : freePpq;
@@ -297,8 +392,10 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
         while (midiIt != midi.cend() && (*midiIt).samplePosition <= pos)
         {
-            handleMidi ((*midiIt).getMessage(), seqOwns);
-            ++midiIt;
+            auto groupEnd = midiIt;
+            while (groupEnd != midi.cend() && (*groupEnd).samplePosition == (*midiIt).samplePosition) ++groupEnd;
+            handleMidiGroup (midiIt, groupEnd, seqOwns);
+            midiIt = groupEnd;
         }
 
         int end = juce::jmin (n, pos + kChunk);
@@ -307,12 +404,17 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
         voice.setLfo (lfoValue (lfoBase + pos * ppqPerSample, lfoRate, lfoShape));
         voice.render (osData + (size_t) pos * (size_t) osMul, (end - pos) * osMul);
+        sounding |= ! voice.isIdle();
         pos = end;
     }
     while (midiIt != midi.cend()) { handleMidi ((*midiIt).getMessage(), seqOwns); ++midiIt; }
     freePpq = lfoBase + n * ppqPerSample;
 
-    os.processSamplesDown (base);
+    // Asleep: once the filters and effect tails have run out, skip them too.
+    silentRun = sounding ? 0 : juce::jmin (silentRun + n, 1 << 28);
+    const bool asleep = silentRun > n + juce::roundToInt (getSampleRate() * 0.5);
+    if (asleep) mono.clear (0, 0, n);
+    else        os.processSamplesDown (base);
     liveCutoff.store (voice.getCurrentCutoffHz(), std::memory_order_relaxed);
 
     float* m = mono.getWritePointer (0);
@@ -350,10 +452,22 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
     }
 
+    // ---- effects: phaser (mono) -> chorus (mono to stereo) ----------------------------------
+    float* right = mono.getWritePointer (1);
+    if (asleep) mono.clear (1, 0, n);
+    else        { phaser.process (m, n); chorus.process (m, m, right, n); }
+
+    if (scopeActive.load (std::memory_order_relaxed))
+    {
+        int w = scopePos.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i) scope[(size_t) (w++ & (kScopeSize - 1))].store (m[i], std::memory_order_relaxed);
+        scopePos.store (w & (kScopeSize - 1), std::memory_order_release);
+    }
+
     // ---- output stage: boost -> width -> safety ceiling ------------------------------------
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
-    output.process (m, L, R, n);
+    output.process (m, right, L, R, n);
     for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
         buffer.copyFrom (ch, 0, L, n);
     liveGr.store (output.getGainReductionDb(), std::memory_order_relaxed);
@@ -378,7 +492,14 @@ void PhotonProcessor::timerCallback()
     ccFifo.finishedRead (n1 + n2);
 }
 
-void PhotonProcessor::setSkin (int s) noexcept { skin.store (juce::jlimit (0, kNumSkins - 1, s)); }
+void PhotonProcessor::setSkin (int s)
+{
+    s = juce::jlimit (0, kNumSkins - 1, s);
+    if (skin.exchange (s) != s) uiStateChanged();
+}
+
+/** Marks the project as changed, so the DAW knows there is something new to save. */
+void PhotonProcessor::uiStateChanged() { patternsChanged(); }
 
 void PhotonProcessor::patternsChanged()
 {
@@ -388,7 +509,7 @@ void PhotonProcessor::patternsChanged()
 void PhotonProcessor::initPatch()
 {
     applyInitPatch (apvts);
-    currentProgram = -1;
+    presetIndex = -1;
 }
 
 int PhotonProcessor::paramIndex (const juce::String& id) const
@@ -439,7 +560,9 @@ int PhotonProcessor::numMidiMappings() const
 void PhotonProcessor::restoreKeepingTransport (const juce::ValueTree& tree)
 {
     const float run  = raw->run->load(), sync = raw->hostSync->load();
-    apvts.replaceState (tree.createCopy());
+    auto full = tree.createCopy();
+    completeState (full);
+    apvts.replaceState (full);
     if (auto* p = apvts.getParameter (pid::seqRun))  p->setValueNotifyingHost (p->convertTo0to1 (run));
     if (auto* p = apvts.getParameter (pid::seqSync)) p->setValueNotifyingHost (p->convertTo0to1 (sync));
 }
@@ -485,20 +608,20 @@ juce::String PhotonProcessor::importSysex (const juce::File& f)
 }
 
 // ---- programs -----------------------------------------------------------------------------
-int PhotonProcessor::getNumPrograms() { return (int) factoryPresets().size(); }
+int PhotonProcessor::numPresets() const { return (int) factoryPresets().size(); }
 
-const juce::String PhotonProcessor::getProgramName (int index)
+juce::String PhotonProcessor::presetName (int index) const
 {
     auto& p = factoryPresets();
     return juce::isPositiveAndBelow (index, (int) p.size()) ? juce::String (p[(size_t) index].name) : juce::String();
 }
 
-void PhotonProcessor::setCurrentProgram (int index)
+void PhotonProcessor::loadPreset (int index)
 {
     auto& p = factoryPresets();
     if (! juce::isPositiveAndBelow (index, (int) p.size())) return;
     snapshotPatterns();
-    currentProgram = index;
+    presetIndex = index;
     applyPreset (p[(size_t) index], apvts, bank);
     patternsChanged();
 }
@@ -546,10 +669,57 @@ void PhotonProcessor::getStateInformation (juce::MemoryBlock& dest)
     }
 
     state.setProperty ("skin", skin.load(), nullptr);
-    state.setProperty ("program", currentProgram, nullptr);
+    state.setProperty ("program", presetIndex, nullptr);
+    state.setProperty ("basicMode", basicMode.load(), nullptr);
+    state.setProperty ("monitorOn", monitorOn.load(), nullptr);
+    state.setProperty ("gridPage", gridPage.load(), nullptr);
+    state.setProperty ("browserCategory", browserState.category, nullptr);
+    state.setProperty ("browserTag", browserState.tag, nullptr);
+    state.setProperty ("browserKey", browserState.key, nullptr);
     state.setProperty ("editorScale", editorScale.load(), nullptr);
     state.setProperty ("version", Photon::kVersion, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
+}
+
+/** Gives a saved parameter tree every parameter it is missing. Without this, a parameter that
+    an older version did not know keeps whatever value the plugin happened to have. */
+void PhotonProcessor::completeState (juce::ValueTree& tree) const
+{
+    auto find = [&tree] (const char* id) { return tree.getChildWithProperty ("id", id); };
+    auto add = [&tree] (const juce::String& id, float value)
+    {
+        juce::ValueTree c ("PARAM");
+        c.setProperty ("id", id, nullptr);
+        c.setProperty ("value", value, nullptr);
+        tree.appendChild (c, nullptr);
+    };
+    auto valueOf = [&find] (const char* id, float fallback)
+    {
+        auto c = find (id);
+        return c.isValid() ? (float) c.getProperty ("value", fallback) : fallback;
+    };
+
+    // Before v0.1.2 the only envelope was the 777 Blip.
+    if (! find (pid::envMode).isValid()) add (pid::envMode, 1.f);
+    // Before v0.1.3 there was no Sustain: use the level that sounds the same.
+    if (! find (pid::ampSustain).isValid())
+        add (pid::ampSustain, neutralSustain (juce::roundToInt (valueOf (pid::envMode, 0.f)),
+                                              juce::roundToInt (valueOf (pid::ampShape, 0.f))));
+
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+            if (! tree.getChildWithProperty ("id", rp->getParameterID()).isValid())
+                add (rp->getParameterID(), rp->convertFrom0to1 (rp->getDefaultValue()));
+
+    // Manual Accent / Slide are momentary performance buttons: never restored "held".
+    for (auto* id : { pid::manAccent, pid::manSlide })
+        if (auto c = find (id); c.isValid()) c.setProperty ("value", 0.f, nullptr);
+}
+
+static int versionNumber (const juce::String& v)
+{
+    auto parts = juce::StringArray::fromTokens (v, ".", "");
+    return parts[0].getIntValue() * 10000 + parts[1].getIntValue() * 100 + parts[2].getIntValue();
 }
 
 void PhotonProcessor::setStateInformation (const void* data, int size)
@@ -561,8 +731,15 @@ void PhotonProcessor::setStateInformation (const void* data, int size)
 
     bank.fromValueTree (tree.getChildWithName ("PATTERNS"));
     skin.store (migrateSkinIndex ((int) tree.getProperty ("skin", 0), version));
-    currentProgram = (int) tree.getProperty ("program", 0);
-    editorScale.store (juce::jlimit (0.5f, 1.5f, (float) tree.getProperty ("editorScale", 0.85f)));
+    presetIndex = (int) tree.getProperty ("program", -1);
+    if (presetIndex >= 0 && versionNumber (version) < 103) presetIndex += kPresetShift013;
+    if (presetIndex >= numPresets()) presetIndex = -1;
+    editorScale.store (juce::jlimit (0.5f, 1.5f, (float) tree.getProperty ("editorScale", 0.8f)));
+    basicMode.store ((bool) tree.getProperty ("basicMode", false));
+    monitorOn.store ((bool) tree.getProperty ("monitorOn", true));
+    gridPage.store (juce::jlimit (0, 3, (int) tree.getProperty ("gridPage", 0)));
+    browserState = { tree.getProperty ("browserCategory").toString(), tree.getProperty ("browserTag").toString(),
+                     tree.getProperty ("browserKey").toString() };
 
     for (auto& c : ccMap) c.store (-1);
     for (auto e : tree.getChildWithName ("MIDIMAP"))
@@ -589,27 +766,9 @@ void PhotonProcessor::setStateInformation (const void* data, int size)
 
     for (auto name : { "PATTERNS", "MIDIMAP", "AB", "IMPORTED" })
         if (auto c = tree.getChildWithName (name); c.isValid()) tree.removeChild (c, nullptr);
+    completeState (tree);
     apvts.replaceState (tree);
-
-    auto setReal = [this] (const char* id, float v)
-    {
-        if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v));
-    };
-
-    // Sessions saved before v0.1.2 have no envelope-mode / mod parameters. Give them the
-    // neutral settings and the 777 Blip VCA they were made with (not whatever the
-    // constructor's default preset left behind).
-    if (version.isEmpty() || version == "0.1.0" || version == "0.1.1")
-    {
-        for (auto* id : { pid::accFltDecay, pid::preDrive, pid::modRubber, pid::modEnvPlus,
-                          pid::modAccPlus, pid::modZeroGlide })
-            if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->getDefaultValue());
-        setReal (pid::envMode, 1.f);
-    }
-
-    // Manual Accent / Slide are momentary performance buttons: never restored "held".
-    setReal (pid::manAccent, 0.f);
-    setReal (pid::manSlide, 0.f);
+    stateRevision.fetch_add (1);                       // an open editor refreshes itself
 }
 
 juce::AudioProcessorEditor* PhotonProcessor::createEditor() { return new PhotonEditor (*this); }

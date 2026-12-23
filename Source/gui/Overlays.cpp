@@ -4,12 +4,6 @@
 
 namespace Photon
 {
-static const Skin& skinOf (juce::Component& c)
-{
-    if (auto* lf = dynamic_cast<SkinLookAndFeel*> (&c.getLookAndFeel())) return lf->skin();
-    return getSkin (0);
-}
-
 // ====================================================================== emblem
 void drawNeptuneEmblem (juce::Graphics& g, juce::Rectangle<float> area, const Skin& s)
 {
@@ -76,7 +70,11 @@ AboutOverlay::AboutOverlay (PhotonProcessor& p)
     }
     close.onClick = [this] { setVisible (false); };
     addAndMakeVisible (close);
-    startTimerHz (4);
+}
+
+void AboutOverlay::visibilityChanged()
+{
+    if (isVisible()) startTimerHz (4); else stopTimer();     // diagnostics refresh only while open
 }
 
 juce::Rectangle<int> AboutOverlay::card() const
@@ -172,10 +170,10 @@ PatternBrowser::PatternBrowser (PhotonProcessor& p, std::function<void (const Li
 {
     category.addItemList (proc.library.categories(), 1);
     category.setSelectedId (1, juce::dontSendNotification);
-    category.onChange = [this] { refresh(); };
+    category.onChange = [this] { refresh(); proc.browserState.category = category.getText(); };
     addAndMakeVisible (category);
 
-    tag.onChange = [this] { refresh(); };
+    tag.onChange = [this] { refresh(); proc.browserState.tag = tag.getText(); };
     addAndMakeVisible (tag);
 
     list.setRowHeight (24);
@@ -189,7 +187,23 @@ PatternBrowser::PatternBrowser (PhotonProcessor& p, std::function<void (const Li
     };
     closeBtn.onClick = [this] { setVisible (false); };
     for (auto* b : { &loadBtn, &favBtn, &closeBtn }) addAndMakeVisible (*b);
+    open (false);
+}
+
+void PatternBrowser::open (bool show)
+{
+    const auto& st = proc.browserState;                      // saved with the project
+    if (const int i = proc.library.categories().indexOf (st.category); i >= 0)
+        category.setSelectedItemIndex (i, juce::dontSendNotification);
     refresh();
+    if (const int i = proc.library.allTags().indexOf (st.tag); i > 0)
+    {
+        tag.setSelectedItemIndex (i, juce::dontSendNotification);
+        refresh();
+    }
+    for (size_t r = 0; r < filtered.size(); ++r)
+        if (filtered[r]->key() == st.key) { list.selectRow ((int) r); break; }
+    if (show) { setVisible (true); toFront (true); }
 }
 
 juce::Rectangle<int> PatternBrowser::card() const { return getLocalBounds().withSizeKeepingCentre (720, 640); }

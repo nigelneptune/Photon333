@@ -1,5 +1,6 @@
 #pragma once
 #include "DspCore.h"
+#include "Effects.h"
 
 namespace Photon::dsp
 {
@@ -34,6 +35,14 @@ struct VoiceParams
     bool  envPlus = false, accPlus = false; // Env Mod+ (R131 220k->150k), Accent+ (R130 100k->47k)
     bool  zeroGlide = false;                // slides become legato jumps (no glide, no retrigger)
     bool  manAccent = false, manSlide = false;
+    // v0.1.3: full amp / filter envelope control
+    float attackMs = 1.f;                   // time for the VCA to open fully
+    float ampSustain = 1.f;                 // level held after the decay (303 / Gate: 1 = as v0.1.2)
+    float fltSustain = 0.f;                 // filter envelope sustain
+    float envCurve = 0.f;                   // -1 snappy ... 0 exponential ... +1 round
+    bool  phaseReset = true;                // oscillators restart with every plucked note
+    PedalParams pedal;
+    bool operator== (const VoiceParams&) const = default;
 };
 
 /** Monophonic acid voice. Runs entirely at the oversampled rate. */
@@ -51,6 +60,8 @@ public:
     void noteOn (int note, bool accent, bool slide, float accentAmt = 1.f) noexcept;
     void noteOff() noexcept;
     bool isGateOn() const noexcept { return gate; }
+    /** True once the note has fully died away: render() then only writes silence. */
+    bool isIdle() const noexcept { return idle; }
 
     /** Overwrites `out` with numSamples of mono audio at the oversampled rate. */
     void render (float* out, int numSamples) noexcept;
@@ -62,13 +73,16 @@ public:
 private:
     float oscWave (float phase, float inc, float shape, float asym) const noexcept;
     void  refreshCoefficients() noexcept;
+    void  applyParams() noexcept;
+    void  renderIdle (float* out, int n) noexcept;
+    float shaped (float e) const noexcept { return e * (1.f + p.envCurve * (1.f - e)); }
 
     VoiceParams p;
     float fs = 176400.f;
 
     // smoothed controls (octave / dB / linear domains)
     Smooth sCutOct, sRes, sGain, sFmBA, sFmAB, sFmB, sOd, sVol, sLvlA, sLvlB, sSubA, sSubB, sNoise,
-           sShapeA, sShapeB, sSlope, sHpfOct, sBass, sPhase, sAmpGate, sPre;
+           sShapeA, sShapeB, sSlope, sHpfOct, sBass, sPhase, sPre;
 
     // v0.1.2 envelope / mod state
     bool  fAttacking = false;
@@ -85,10 +99,11 @@ private:
     bool  gliding = false;
 
     // envelopes
-    float ampEnv = 0.f, gateEnv = 0.f, ampMul = 1.f, ampAtk = 0.f, ampRel = 1.f, gateCoef = 0.f;
+    float ampEnv = 0.f, ampMul = 1.f, ampAtk = 0.f, ampRel = 1.f, accCoef = 0.f, susCoef = 0.f;
+    float ampDec = 0.f, ampDroop = 1.f, droopMul = 1.f, ampSus = 1.f;   // decay part, 303 sag, sustain level
     bool  attacking = false;
     float vcaAccentSm = 0.f;
-    float fEnv = 0.f, fEnvMul = 1.f;
+    float fEnv = 0.f, fEnvMul = 1.f, fDec = 0.f, fSus = 0.f;
     float pEnv = 0.f, pEnvMul = 1.f;
     bool  gate = false, accented = false;
     float accentScale = 1.f;
@@ -102,11 +117,16 @@ private:
     // filter + post
     ZdfCascade<3> lp3;
     ZdfCascade<7> lp7;
+    Pedal pedal;
     OnePoleLP bassLP;
     SvfHP hpf;
     DcBlocker dc;
     Rng rng;
     float lfo = 0.f, lastFc = 500.f;
     int   coefCountdown = 0;
+
+    // work that can be skipped
+    bool  oscBActive = true, used3 = true, used7 = true, idle = false;
+    float gainLin = 1.f, hpfOctDone = -1.f, resDone = -1.f, blockPeak = 0.f;
 };
 } // namespace Photon::dsp
