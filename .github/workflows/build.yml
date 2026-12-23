@@ -35,6 +35,7 @@ jobs:
         run: cmake -S . -B build -A x64
 
       - name: Build VST3 + Standalone + DSP test
+        id: build
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -58,7 +59,9 @@ jobs:
           foreach ($l in ($out | Select-String -Pattern '^FAIL|attack timing|sustain mode')) { Write-Output "::notice title=dsp::$($l.Line.Trim())" }
           if ($code -ne 0) { exit 1 }
 
+      # Each check runs even if an earlier one failed, so one run reports every problem.
       - name: Preset headroom test (every factory preset <= -6 dBFS)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           $exe = Get-ChildItem build -Recurse -Filter PhotonPresetTest.exe | Select-Object -First 1
@@ -72,6 +75,7 @@ jobs:
           if ($code -ne 0) { exit 1 }
 
       - name: Validate VST3 with pluginval
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip

@@ -124,32 +124,38 @@ int main()
         const double fs = 48000.0 * 4.0;
         const int chunk = 64;                                   // 1/3 ms
 
-        // (c) attack: with TIGHT on, every pluck of a low note must hit at the same moment
-        auto attackSpreadMs = [&] (bool tight)
+        // (c) attack: with TIGHT on, every pluck of a low note hits at the same moment, equally hard.
+        // The marker is 25 % of the note's peak: from silence the first saw edge is half the height
+        // of the later ones, so a 50 % marker would sit right between cycle one and cycle two.
+        struct Spread { float ms, db; };
+        auto attackSpread = [&] (bool tight)
         {
             VoiceParams p; p.phaseReset = tight; p.releaseMs = 10.f;
             Voice v; v.prepare (fs); v.setParams (p);
             std::vector<float> b ((size_t) (fs * 0.05));
-            float lo = 1e9f, hi = 0.f;
+            float loMs = 1e9f, hiMs = 0.f, loDb = 1e9f, hiDb = -1e9f;
             for (int note = 0; note < 24; ++note)
             {
-                std::fill (b.begin(), b.end(), 0.f);
                 v.noteOn (33, false, false);
                 v.render (b.data(), (int) b.size());
                 float peak = 0.f; for (float x : b) peak = std::max (peak, std::abs (x));
-                size_t i = 0; while (i < b.size() && std::abs (b[i]) < 0.5f * peak) ++i;
+                size_t i = 0; while (i < b.size() && std::abs (b[i]) < 0.25f * peak) ++i;
                 const float ms = (float) i * 1000.f / (float) fs;
-                if (note > 0) { lo = std::min (lo, ms); hi = std::max (hi, ms); }
+                double e = 0; const size_t first = (size_t) (fs * 0.005);                   // the first 5 ms
+                for (size_t k = 0; k < first; ++k) e += (double) b[k] * b[k];
+                const float level = 10.f * (float) std::log10 (e / (double) first + 1e-20);
+                loMs = std::min (loMs, ms);    hiMs = std::max (hiMs, ms);
+                loDb = std::min (loDb, level); hiDb = std::max (hiDb, level);
                 v.noteOff();
                 for (int k = 0; k < 100 + note * 7; ++k) v.render (b.data(), chunk);        // uneven gaps
             }
-            return hi - lo;
+            return Spread { hiMs - loMs, hiDb - loDb };
         };
-        const float tight = attackSpreadMs (true), loose = attackSpreadMs (false);
-        const bool attackOk = tight < 0.5f;
-        std::printf ("%s attack timing spread: %.2f ms (free-running oscillators: %.2f ms)\n", attackOk ? "ok  " : "FAIL", tight, loose);
+        const auto tight = attackSpread (true), loose = attackSpread (false);
+        const bool attackOk = tight.ms < 0.5f && tight.db < 0.5f;
+        std::printf ("%s attack timing spread %.2f ms, level of first 5 ms within %.2f dB (free-running oscillators: %.2f ms, %.2f dB)\n",
+                     attackOk ? "ok  " : "FAIL", tight.ms, tight.db, loose.ms, loose.db);
         ok &= attackOk;
-
         // (d) Sustain works on a held note in every envelope mode and shape
         for (int m = 0; m < 4; ++m)
         {

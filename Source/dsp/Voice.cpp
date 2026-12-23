@@ -197,6 +197,7 @@ void Voice::noteOn (int note, bool accent, bool slide, float accentAmt) noexcept
             // low note somewhere random in an 18 ms cycle, so the hit lands early or late.
             phA = phB = 0.f;
             subStateA = subStateB = -1.f;
+            droopA.reset(); droopB.reset();        // no memory of the previous note either
         }
     }
 
