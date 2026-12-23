@@ -103,6 +103,20 @@ static bool backToBackNotes()
     return hi - lo < 1.f && db (t0[2]) < db (t1[2]) - 30.f;
 }
 
+/** Draws the editor without a window and prints it as a JPEG, so the layout can be checked from a CI log. */
+static void printSnapshot (const char* name, bool basic, int skin)
+{
+    PhotonProcessor p;
+    p.setSkin (skin); p.setBasicMode (basic); p.setEditorScale (1.f);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    const auto image = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.f);
+    juce::MemoryOutputStream out;
+    juce::JPEGImageFormat jpeg;
+    jpeg.setQuality (0.6f);
+    jpeg.writeImageToStream (image, out);
+    std::printf ("IMG:%s:%s:END\n", name, juce::Base64::toBase64 (out.getData(), out.getDataSize()).toRawUTF8());
+}
+
 bool runStateTests()
 {
     bool ok = true;
@@ -168,5 +182,7 @@ bool runStateTests()
     ok &= check (get (c, pid::envMode) > 0.5f && get (c, pid::ampSustain) < 0.001f, "v0.1.1 session: Blip envelope");
 
     ok &= backToBackNotes();
+    printSnapshot ("full", false, 0);
+    printSnapshot ("basic", true, 4);
     return ok;
 }
