@@ -31,6 +31,7 @@ namespace cal
     constexpr float fenvAttackS     = 0.00025f;// filter-env attack slew: open in 1 ms, no cutoff step
     constexpr float vcaAccentS      = 0.0003f; // accent level is in place before the attack peaks
     constexpr float idleLevel       = 1.0e-5f; // -100 dB: below this a released voice goes to sleep
+    constexpr float freshLevel      = 0.01f;   // -40 dB: a pluck below this starts from a clean filter
     constexpr float classicVcaT60   = 3.6f;    // 303: VCA decays slowly and is cut by the gate
     constexpr float minReleaseT60   = 0.014f;  // minimum exponential tail after gate-off
     constexpr float rubberMaxS      = 0.045f;  // Rubberduck slew at full knob, env amount at minimum
@@ -198,6 +199,13 @@ void Voice::noteOn (int note, bool accent, bool slide, float accentAmt) noexcept
             phA = phB = 0.f;
             subStateA = subStateB = -1.f;
             droopA.reset(); droopB.reset();        // no memory of the previous note either
+            if (ampEnv < cal::freshLevel)
+            {
+                // The VCA is shut, so the filter can be emptied without a click. Whatever the
+                // oscillators left ringing in it would otherwise colour this hit at random.
+                lp3.reset(); lp7.reset(); bassLP.reset();
+                fEnv = fDec = rubberState = 0.f;
+            }
         }
     }
 

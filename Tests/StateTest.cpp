@@ -111,7 +111,11 @@ bool runStateTests()
     PhotonProcessor a;
     a.loadPreset (7);
     juce::Random rng (333);
-    for (auto* p : a.getParameters()) p->setValueNotifyingHost (rng.nextFloat());
+    for (auto* p : a.getParameters())
+    {
+        const float v = rng.nextFloat();
+        p->setValueNotifyingHost (dynamic_cast<juce::AudioParameterBool*> (p) != nullptr ? std::round (v) : v);   // a switch is on or off
+    }
     set (a, pid::fltCutoff, 777.f);
     a.selectAB (1);
     set (a, pid::fltCutoff, 1234.f);

@@ -10,14 +10,15 @@ const std::vector<FactoryPreset>& factoryPresets()
 {
     static const std::vector<FactoryPreset> presets
     {
-        // ---- Nigel Neptune's own patches: every value exactly as saved in the .vstpreset files --
+        // ---- Nigel Neptune's own patches: values as saved in the .vstpreset files, --
+        // ---- only Volume is lower, to leave the same headroom as every other preset ------------
         { "01 Neptune Saw Blip",
           { { pid::envMode, 0 }, { pid::ampShape, 1 }, { pid::oscAShape, 0.0f }, { pid::oscALevel, 0.85f },
             { pid::oscDrift, 0.20143f }, { pid::fltSlope, 1 }, { pid::fltCutoff, 608.165f }, { pid::fltRes, 0.0f },
             { pid::fltResMax, 1.0f }, { pid::fltAccent, 0.0f }, { pid::fmType, 0 }, { pid::fmCvAmt, 0.0f },
             { pid::fenvAmt, 4.41f }, { pid::fenvDecay, 99.0585f }, { pid::accFltDecay, 235.863f }, { pid::modEnvPlus, 1 },
             { pid::accDecay, 30.494f }, { pid::mainDecay, 59.691f }, { pid::ampRelease, 171.336f }, { pid::ampAccent, 0.8043f },
-            { pid::bassBoost, 1 }, { pid::glideTime, 65.f }, { pid::pmDecay, 21.245f }, { pid::volume, -3.f },
+            { pid::bassBoost, 1 }, { pid::glideTime, 65.f }, { pid::pmDecay, 21.245f }, { pid::volume, -13.f },
             { pid::seqTempo, 124.f } },
           "A1 - A1a A2 - A1 G1s A1 - A1a C2 - A1 A1 E2s A1" },
 
@@ -27,7 +28,7 @@ const std::vector<FactoryPreset>& factoryPresets()
             { pid::fltRes, 0.0f }, { pid::fltResMax, 1.0f }, { pid::fltAccent, 0.5858f }, { pid::fmType, 2 }, { pid::fmCvAmt, 0.0f },
             { pid::fenvAmt, 5.74f }, { pid::fenvDecay, 276.968f }, { pid::accFltDecay, 248.692f },
             { pid::accDecay, 30.494f }, { pid::mainDecay, 133.292f }, { pid::ampRelease, 295.377f }, { pid::ampAccent, 0.60962f },
-            { pid::bassBoost, 1 }, { pid::glideTime, 2.0056f }, { pid::pmDecay, 48.642f }, { pid::volume, -3.f },
+            { pid::bassBoost, 1 }, { pid::glideTime, 2.0056f }, { pid::pmDecay, 48.642f }, { pid::volume, -16.f },
             { pid::remixX, 0.66922f }, { pid::remixY, 0.01716f }, { pid::seqKeyTrans, 0 }, { pid::seqTempo, 145.f } },
           "A1 - A1a A2 - A1 G1s A1 - A1a C2 - A1 A1 E2s A1" },
 
@@ -190,7 +191,7 @@ const std::vector<FactoryPreset>& factoryPresets()
           { { pid::envMode, 1 }, { pid::fltCutoff, 480.f }, { pid::fltRes, 0.55f }, { pid::fenvAmt, 3.8f }, { pid::fenvDecay, 300.f },
             { pid::mainDecay, 280.f }, { pid::ampRelease, 60.f }, { pid::bassBoost, 1 },
             { pid::phaserOn, 1 }, { pid::phaserRate, 0.25f }, { pid::phaserDepth, 0.8f }, { pid::phaserFb, 0.5f }, { pid::phaserMix, 0.8f },
-            { pid::volume, -7.f }, { pid::seqTempo, 126.f } },
+            { pid::volume, 0.f }, { pid::seqTempo, 126.f } },
           "C2 C2a - C3 C2 - D#2s C2 - C2a G2 C2 - A#1 C2a -" },
     };
     return presets;

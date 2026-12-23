@@ -71,7 +71,7 @@ jobs:
           # GitHub shows at most 10 notices per step: send three presets per notice.
           $rows = @($out | Select-String -Pattern 'peak' | ForEach-Object { ($_.Line -replace '\s+', ' ').Trim() })
           for ($i = 0; $i -lt $rows.Count; $i += 3) { Write-Output ("::notice title=preset level::" + (($rows[$i..([Math]::Min($i + 2, $rows.Count - 1))]) -join ' || ')) }
-          foreach ($l in ($out | Select-String -Pattern "^FAIL state|full-length" | Select-Object -First 2)) { Write-Output "::notice title=recall::$($l.Line.Trim())" }
+          Write-Output ("::notice title=recall::" + (($out | Select-String -Pattern "^(ok  |FAIL) state" | ForEach-Object { $_.Line.Trim() }) -join " || "))
           if ($code -ne 0) { exit 1 }
 
       - name: Validate VST3 with pluginval

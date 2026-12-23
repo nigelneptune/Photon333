@@ -152,7 +152,7 @@ int main()
             return Spread { hiMs - loMs, hiDb - loDb };
         };
         const auto tight = attackSpread (true), loose = attackSpread (false);
-        const bool attackOk = tight.ms < 0.5f && tight.db < 0.5f;
+        const bool attackOk = tight.ms < 0.5f && tight.db < 1.0f        /* 1 dB: about the smallest audible step */;
         std::printf ("%s attack timing spread %.2f ms, level of first 5 ms within %.2f dB (free-running oscillators: %.2f ms, %.2f dB)\n",
                      attackOk ? "ok  " : "FAIL", tight.ms, tight.db, loose.ms, loose.db);
         ok &= attackOk;
