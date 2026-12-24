@@ -124,7 +124,6 @@ static dsp::VoiceParams sideParams (dsp::VoiceParams v, float spread, bool right
     const float s = right ? spread : -spread;
     v.detuneCt    = 6.f * s;
     v.cutShiftOct = 0.16f * s;
-    v.volumeDb   += 0.35f * s;                         // the lower filter side is a touch louder
     v.startPhase  = right ? 0.12f * spread : 0.f;      // wide from the very first cycle of a short note
     return v;
 }

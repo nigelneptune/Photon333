@@ -307,6 +307,7 @@ public:
         }
         dirty = true;
         const float msToSmp = fs * 0.001f, inc = p.rateHz / fs;
+        const float inGain = 1.f - 0.8f * voicings[cur].feedback;       // keeps the resonant peaks of Tight in check
 
         for (int i = 0; i < n; ++i)
         {
@@ -314,8 +315,8 @@ public:
             const float w = wet.next(), dep = depth.next() * v.depthMs;
             phase += inc; if (phase >= 1.f) phase -= 1.f;
 
-            bufL[(size_t) pos] = L[i] + v.feedback * lastL;
-            bufR[(size_t) pos] = R[i] + v.feedback * lastR;
+            bufL[(size_t) pos] = inGain * L[i] + v.feedback * lastL;
+            bufR[(size_t) pos] = inGain * R[i] + v.feedback * lastR;
             const float dl = (v.baseMs + dep * softSine (phase)) * msToSmp;
             const float dr = (v.baseMs + dep * softSine (phase + v.phaseR)) * msToSmp;
             const float dry = 1.f - 0.25f * w;

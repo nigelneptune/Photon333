@@ -58,7 +58,7 @@ public:
             hp = 2.f * sideAp.process (hp) - hp;
             const float w = width.next();
             float s = 0.5f * (ml - mr);
-            s += w * (0.8f * hp + 0.6f * s);
+            s += w * (1.0f * hp + 0.6f * s);
             s -= bassLp1.process (s);
             s -= bassLp2.process (s);
 

@@ -103,6 +103,7 @@ bool runStereoTests()
         { "Chorus Classic",   { { pid::chorusOn, 1.f } }, -20.0 },
         { "Chorus Ensemble",  { { pid::chorusOn, 1.f }, { pid::chorusStyle, 1.f } }, -20.0 },
         { "Chorus Wide",      { { pid::chorusOn, 1.f }, { pid::chorusStyle, 2.f } }, -20.0 },
+        { "Chorus Tight",     { { pid::chorusOn, 1.f }, { pid::chorusStyle, 3.f } }, -20.0 },
         { "Phaser",           { { pid::phaserOn, 1.f } }, -20.0 },
         { "Width 100",        { { pid::outWidth, 100.f } }, -14.0 },
         { "everything",       { { pid::stereoSpread, 100.f }, { pid::chorusOn, 1.f }, { pid::phaserOn, 1.f }, { pid::outWidth, 100.f } }, -10.0 } };
