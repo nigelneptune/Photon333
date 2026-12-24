@@ -205,7 +205,7 @@ directly into the oversampled buffer and the up-sampling filters are never used.
 | Spread detune | +/-6 cents at 100 % | wide without sounding out of tune |
 | Spread cutoff offset | +/-0.16 octave | the sides open at slightly different moments |
 | Spread start phase | 0.12 cycle on the right | short plucks are wide from the first cycle |
-| Side high-pass | 90 Hz, 12 dB/oct | bass identical on both sides |
+| Side high-pass | 45 Hz, 12 dB/oct (plus the output one below) | the two voices never beat in the low bass |
 | Phaser L/R LFO offset | 0.35 cycle | notches move across the field |
 | Chorus wet crossover / gain | 110 Hz / 0.85, side +4 dB (was 180 Hz / 0.6) | an acid bass has little above 200 Hz to widen |
 | Output side high-pass | 75 Hz, 12 dB/oct | low bass stays centred whatever the effects do |

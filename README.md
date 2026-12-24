@@ -33,7 +33,7 @@ owner, and the names appear here only to describe compatibility of workflow.
 
 * **Spread** 0 % (default): one voice, identical on both sides. Above 0 %: a second complete
   voice plays the right side, detuned by up to +/-6 cents, with the filters up to a third of an
-  octave apart and a small oscillator phase offset. The difference is high-passed at about 90 Hz,
+  octave apart and a small oscillator phase offset. The difference is high-passed in the low bass,
   so the bass stays centred. The second voice costs no CPU while Spread is at 0 %.
 * **Phaser** and **Chorus** process left and right separately. *Wide* chorus and **Width** only
   touch the side signal, so they add nothing to the mono sum.

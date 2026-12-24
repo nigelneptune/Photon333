@@ -196,7 +196,7 @@ void PhotonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     voice.setParams (sideParams (vp, spread, false));
     voice.prepare (sampleRate * (osActive.load() == 1 ? 4.0 : 2.0));
     rightStep = 1.f / (float) juce::jmax (1.0, 0.030 * sampleRate);
-    bassKeep1.setCutoff (90.f, (float) sampleRate); bassKeep2.setCutoff (90.f, (float) sampleRate);
+    bassKeep1.setCutoff (45.f, (float) sampleRate); bassKeep2.setCutoff (45.f, (float) sampleRate);
     rightOn = false; rightMix = 0.f;
     if (spread > 0.f) { startRightVoice (sideParams (vp, spread, true)); rightMix = 1.f; }
     fxTrimGain.setLength ((int) (0.020 * sampleRate));

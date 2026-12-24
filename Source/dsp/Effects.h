@@ -293,7 +293,7 @@ public:
             { 7.0f, 2.8f, 0.50f, -1.f,  0.0f,  false },      // Classic: two taps in anti-phase
             { 11.f, 3.6f, 0.33f, 0.66f, 0.0f,  false },      // Ensemble: three taps
             { 14.f, 3.2f, 0.25f, -1.f,  0.0f,  true  },      // Wide: side-only, folds to dry in mono
-            { 1.8f, 1.4f, 0.50f, -1.f,  0.45f, false } };    // Tight: short and metallic
+            { 3.0f, 2.2f, 0.50f, -1.f,  0.45f, false } };    // Tight: short and metallic
 
         if (wet.isZero() && p.on && p.mix > 0.f)
         {
