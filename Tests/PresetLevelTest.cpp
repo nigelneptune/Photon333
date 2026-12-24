@@ -10,6 +10,7 @@
 #include <cmath>
 
 bool runStateTests();                                             // StateTest.cpp
+bool runStereoTests();                                            // StereoTest.cpp
 
 static void setParam (PhotonProcessor& p, const char* id, float plain)
 {
@@ -69,6 +70,7 @@ int main()
         ok &= fine;
     }
     ok &= runStateTests();
+    ok &= runStereoTests();
     std::printf (ok ? "\nALL PRESETS HAVE HEADROOM, PROJECT RECALL OK\n" : "\nPROCESSOR CHECK FAILED\n");
     return ok ? 0 : 1;
 }

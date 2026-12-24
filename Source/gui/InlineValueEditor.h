@@ -15,8 +15,9 @@
 //      "saw" -> "Saw", "1/16" -> "1/16", "16t" -> "1/16T"; a unique prefix or a
 //      1-based index also works.
 //    * switches: on/off, yes/no, true/false, 1/0.
-//  Keys: Enter commits, Esc cancels; keyboard focus is released afterwards so
-//  the host gets its shortcuts back immediately.
+//  Keys: Enter commits, Esc cancels. Clicking anywhere else also ends the edit: a
+//  valid new value is kept, an untouched or unreadable one leaves the control as it
+//  was. Keyboard focus is released afterwards, so the host gets its shortcuts back.
 // ============================================================================
 namespace Neptune
 {
@@ -34,9 +35,11 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;           // also hears every click in the window while editing
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
     void beginEdit();
+    void clickedAway();                         // ends the edit, keeping a valid new value
     bool isEditing() const noexcept { return editor != nullptr; }
 
     std::function<void()> onCommitted;          // e.g. flash the OLED
@@ -45,6 +48,9 @@ public:
 
 private:
     void finish (bool commit);
+    void listenForClicks (bool);
+    juce::Component::SafePointer<juce::Component> clickSource;
+    juce::String textAtStart;
     juce::RangedAudioParameter& param;
     juce::ParameterAttachment att;
     std::unique_ptr<juce::TextEditor> editor;

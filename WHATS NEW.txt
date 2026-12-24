@@ -1,0 +1,51 @@
+NEPTUNE PHOTON 333 - WHAT'S NEW IN v0.1.4
+Neptune Precision AudioWare
+
+TRUE STEREO
+
+- New SPREAD knob (STEREO section, also in Basic Mode). At 0% the synth is mono: one tight,
+  centred voice. Turn it up and a second complete voice plays the right side.
+- The CHORUS and PHASER now work on left and right separately, so they really move and spread.
+- WIDTH is stronger, and does not change what you hear in mono.
+- New FX TRIM knob next to BYPASS sets the level after the chorus and phaser.
+- The low bass stays in the centre. On a mono track the synth plays the centred voice.
+
+Try it: load preset 24 Monster Stereo Acid, then turn SPREAD down to 0 and back up.
+
+EASIER VALUE TYPING
+
+- Double-clicked a number by accident? Click anywhere else on the synth and the box closes.
+- If you typed a new number, clicking away keeps it. If you typed nothing, or something it
+  cannot read, nothing changes. Enter still sets the value and Esc still cancels.
+
+MONITOR
+
+- Right-click it to choose the AMP or FILTER envelope, or click the name above the curves.
+- Drag the points on either curve. Amp has attack, decay + sustain and release points.
+  Filter has one point for decay + sustain.
+- The old "S 57%" is now "SUS 57%". It is the Sustain level of the envelope you are editing:
+  the level a held note settles at.
+
+LOOK
+
+- Cleaner hardware styling: no LED glow, squarer corners, clearer step numbers.
+- The display now shows the loaded preset and whether you are in MONO or STEREO.
+
+NEW PRESETS
+
+- 24 Monster Stereo Acid
+- 25 Twin Phase Drive
+- 26 Wide Open Blip
+
+OLDER PROJECTS
+
+- Projects saved with v0.1.3 open with the same patch and SPREAD at 0%.
+- If a project uses the chorus, phaser or WIDTH, that effect now sounds wider. Turn down its
+  BLEND, MIX or WIDTH knob if you want it closer to before.
+
+INSTALLING
+
+- Windows: copy the "Neptune Photon 333.vst3" folder to C:\Program Files\Common Files\VST3
+- Mac AU: copy the .component to ~/Library/Audio/Plug-Ins/Components
+- Mac VST3: copy the .vst3 to ~/Library/Audio/Plug-Ins/VST3
+- Then rescan plugins in your DAW.

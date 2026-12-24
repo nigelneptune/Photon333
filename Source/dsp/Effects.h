@@ -165,7 +165,8 @@ struct PhaserParams
     float rateHz = 0.4f, depth = 0.7f, feedback = 0.35f, mix = 0.7f;
 };
 
-/** Six first-order all-pass stages with feedback, mono, base rate. */
+/** Six first-order all-pass stages with feedback per side, base rate. The two sides sweep
+    at different points of the same LFO, so the notches move across the stereo field. */
 class Phaser
 {
 public:
@@ -175,15 +176,20 @@ public:
         wet.setLength ((int) (0.012f * fs));
         reset();
     }
-    void reset() noexcept { for (auto& v : z) v = 0.f; last = 0.f; a = target(); step = 0.f; countdown = 0; wet.snap (p.on ? p.mix : 0.f); }
+    void reset() noexcept
+    {
+        for (int c = 0; c < 2; ++c) { side[c] = {}; side[c].a = target (c); }
+        countdown = 0; dirty = false;
+        wet.snap (p.on ? p.mix : 0.f);
+    }
 
     void setParams (const PhaserParams& np) noexcept { p = np; wet.set (p.on ? p.mix : 0.f); }
 
-    void process (float* m, int n) noexcept
+    void process (float* L, float* R, int n) noexcept
     {
         if (wet.isZero())
         {
-            if (dirty) { for (auto& v : z) v = 0.f; last = 0.f; dirty = false; }
+            if (dirty) { for (int c = 0; c < 2; ++c) { side[c] = {}; side[c].a = target (c); } dirty = false; }
             return;
         }
         dirty = true;
@@ -195,30 +201,41 @@ public:
                 countdown = kCtl;
                 phase += p.rateHz * (float) kCtl / fs;
                 phase -= std::floor (phase);
-                step = (target() - a) / (float) kCtl;
+                for (int c = 0; c < 2; ++c) side[c].step = (target (c) - side[c].a) / (float) kCtl;
             }
-            a += step;
-
-            const float x = m[i];
-            float y = x * inGain + fb * last;
-            for (auto& s : z) { const float o = a * y + s; s = y - a * o; y = o; }
-            last = isSane (y) ? y : 0.f;
             const float w = 0.5f * wet.next();
-            m[i] = x + w * (last - x);
+            L[i] = side[0].tick (L[i], inGain, fb, w);
+            R[i] = side[1].tick (R[i], inGain, fb, w);
         }
     }
 
 private:
     static constexpr int kCtl = 16;
-    float target() const noexcept
+    static constexpr float kSideOffset = 0.35f;              // LFO cycles between left and right
+
+    struct Side
     {
-        const float sweep = 0.5f + 0.5f * softSine (phase);
+        float z[6] {}, last = 0.f, a = 0.f, step = 0.f;
+        float tick (float x, float inGain, float fb, float w) noexcept
+        {
+            a += step;
+            float y = x * inGain + fb * last;
+            for (auto& s : z) { const float o = a * y + s; s = y - a * o; y = o; }
+            last = isSane (y) ? y : 0.f;
+            return x + w * (last - x);
+        }
+    };
+
+    float target (int c) const noexcept
+    {
+        const float sweep = 0.5f + 0.5f * softSine (phase + (float) c * kSideOffset);
         const float hz = std::min (280.f * fastExp2 (sweep * p.depth * 3.8f), 0.4f * fs);
         const float g = fastTan (kPi * hz / fs);
         return (g - 1.f) / (g + 1.f);
     }
     PhaserParams p;
-    float fs = 44100.f, z[6] {}, last = 0.f, a = 0.f, step = 0.f, phase = 0.f;
+    Side side[2];
+    float fs = 44100.f, phase = 0.f;
     int countdown = 0;
     bool dirty = false;
     Smooth wet;
@@ -231,7 +248,7 @@ struct ChorusParams
     float rateHz = 0.6f, depth = 0.5f, mix = 0.5f;
 };
 
-/** Mono in, stereo out. The wet path is high-passed so the low end stays solid and centred. */
+/** Stereo in, stereo out. The wet path is high-passed so the low end stays solid and centred. */
 class Chorus
 {
 public:
@@ -242,10 +259,10 @@ public:
         fs = rate;
         size_t len = 1;
         while ((float) len < 0.05f * fs) len <<= 1;
-        buf.assign (len, 0.f);
+        bufL.assign (len, 0.f); bufR.assign (len, 0.f);
         mask = (int) len - 1;
         wet.setLength ((int) (0.012f * fs)); depth.setLength ((int) (0.05f * fs));
-        hpL.setCutoff (180.f, fs); hpR.setCutoff (180.f, fs);
+        hpL.setCutoff (110.f, fs); hpR.setCutoff (110.f, fs);
         reset();
     }
 
@@ -264,15 +281,15 @@ public:
         wet.set (p.on && p.style == cur ? p.mix : 0.f);
     }
 
-    /** in may alias L. While the effect is off this only copies, so L == R. */
-    void process (const float* in, float* L, float* R, int n) noexcept
+    /** Works in place. Does nothing at all while the effect is off. */
+    void process (float* L, float* R, int n) noexcept
     {
-        struct Voicing { float baseMs, depthMs, phaseR, phase3, feedback, signR; };
+        struct Voicing { float baseMs, depthMs, phaseR, phase3, feedback; bool sideOnly; };
         static constexpr Voicing voicings[kNumStyles] {
-            { 7.0f, 2.8f, 0.50f, -1.f,  0.0f,  1.f },        // Classic: two taps in anti-phase
-            { 11.f, 3.6f, 0.33f, 0.66f, 0.0f,  1.f },        // Ensemble: three taps
-            { 14.f, 3.2f, 0.25f, -1.f,  0.0f, -1.f },        // Wide: side-only, folds to dry in mono
-            { 1.8f, 1.4f, 0.50f, -1.f,  0.45f, 1.f } };      // Tight: short and metallic
+            { 7.0f, 2.8f, 0.50f, -1.f,  0.0f,  false },      // Classic: two taps in anti-phase
+            { 11.f, 3.6f, 0.33f, 0.66f, 0.0f,  false },      // Ensemble: three taps
+            { 14.f, 3.2f, 0.25f, -1.f,  0.0f,  true  },      // Wide: side-only, folds to dry in mono
+            { 1.8f, 1.4f, 0.50f, -1.f,  0.45f, false } };    // Tight: short and metallic
 
         if (wet.isZero() && p.on && p.mix > 0.f)
         {
@@ -282,7 +299,6 @@ public:
         if (wet.isZero())
         {
             if (dirty) clear();
-            for (int i = 0; i < n; ++i) { const float x = in[i]; L[i] = x; R[i] = x; }
             return;
         }
         dirty = true;
@@ -291,32 +307,46 @@ public:
         for (int i = 0; i < n; ++i)
         {
             const auto& v = voicings[cur];
-            const float x = in[i], w = wet.next(), dep = depth.next() * v.depthMs;
+            const float w = wet.next(), dep = depth.next() * v.depthMs;
             phase += inc; if (phase >= 1.f) phase -= 1.f;
 
-            buf[(size_t) pos] = x + v.feedback * last;
-            float tl = tap ((v.baseMs + dep * softSine (phase)) * msToSmp);
-            float tr = tap ((v.baseMs + dep * softSine (phase + v.phaseR)) * msToSmp);
-            last = isSane (tl) ? tl : 0.f;
-            if (v.phase3 >= 0.f)
+            bufL[(size_t) pos] = L[i] + v.feedback * lastL;
+            bufR[(size_t) pos] = R[i] + v.feedback * lastR;
+            const float dl = (v.baseMs + dep * softSine (phase)) * msToSmp;
+            const float dr = (v.baseMs + dep * softSine (phase + v.phaseR)) * msToSmp;
+            const float dry = 1.f - 0.4f * w;
+
+            if (v.sideOnly)
             {
-                const float t3 = tap ((v.baseMs * 1.15f + dep * softSine (phase + v.phase3)) * msToSmp);
-                tl = 0.6f * (tl + t3); tr = 0.6f * (tr + t3);
+                // Pure side signal made from the middle, so L + R is always the dry signal.
+                float s = 0.5f * (tap (bufL, dl) + tap (bufR, dl) - tap (bufL, dr) - tap (bufR, dr));
+                s -= hpL.process (s);
+                s *= 0.5f * w;
+                L[i] = L[i] * dry + s;
+                R[i] = R[i] * dry - s;
+            }
+            else
+            {
+                float tl = tap (bufL, dl), tr = tap (bufR, dr);
+                lastL = isSane (tl) ? tl : 0.f;
+                lastR = isSane (tr) ? tr : 0.f;
+                if (v.phase3 >= 0.f)
+                {
+                    const float d3 = (v.baseMs * 1.15f + dep * softSine (phase + v.phase3)) * msToSmp;
+                    const float t3 = 0.5f * (tap (bufL, d3) + tap (bufR, d3));
+                    tl = 0.6f * (tl + t3); tr = 0.6f * (tr + t3);
+                }
+                tl -= hpL.process (tl);
+                tr -= hpR.process (tr);
+                L[i] = L[i] * dry + 0.85f * w * tl;
+                R[i] = R[i] * dry + 0.85f * w * tr;
             }
             pos = (pos + 1) & mask;
-
-            tl -= hpL.process (tl);
-            tr -= hpR.process (tr);
-            const float dry = x * (1.f - 0.4f * w);
-            // Wide uses one shared tap as pure side signal, so L + R is always the dry signal.
-            if (v.signR < 0.f) { const float s = 0.45f * (tl - tr); tl = s; tr = -s; }
-            L[i] = dry + 0.6f * w * tl;
-            R[i] = dry + 0.6f * w * tr;
         }
     }
 
 private:
-    float tap (float delay) const noexcept
+    float tap (const std::vector<float>& buf, float delay) const noexcept
     {
         const float d = std::clamp (delay, 1.f, (float) mask - 2.f);
         const int   k = (int) d;
@@ -326,12 +356,13 @@ private:
     }
     void clear() noexcept
     {
-        std::fill (buf.begin(), buf.end(), 0.f);
-        hpL.reset(); hpR.reset(); last = 0.f; dirty = false;
+        std::fill (bufL.begin(), bufL.end(), 0.f);
+        std::fill (bufR.begin(), bufR.end(), 0.f);
+        hpL.reset(); hpR.reset(); lastL = lastR = 0.f; dirty = false;
     }
     ChorusParams p;
-    float fs = 44100.f, phase = 0.f, last = 0.f;
-    std::vector<float> buf;
+    float fs = 44100.f, phase = 0.f, lastL = 0.f, lastR = 0.f;
+    std::vector<float> bufL, bufR;
     int mask = 0, pos = 0, cur = 0;
     bool dirty = false;
     OnePoleLP hpL, hpR;

@@ -26,6 +26,7 @@ BasicPanel::BasicPanel (PhotonProcessor& p, SkinLookAndFeel& l) : PanelBase (p, 
           button (pid::phaserOn, "PHASER"), button (pid::fxBypass, "FX BYPASS") } });
     rows.push_back ({ { "OUTPUT", { 1080, 336, 380, 134 } },
         { choice (pid::outBoost, "Boost", { "0 dB", "+6", "+12" }), button (pid::outLimiter, "LIMITER"),
+          knob (pid::stereoSpread, "Spread"),
           choice (pid::osMode, "Quality", { "Eco", "HQ" }) } });
 
     emblem.onClick     = [this] { if (onAbout) onAbout(); };

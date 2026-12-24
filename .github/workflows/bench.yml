@@ -8,7 +8,7 @@ on:
     paths: [ Tests/CpuBench.cpp, .github/workflows/bench.yml ]
 
 env:
-  BASELINE: v0.1.2
+  BASELINE: v0.1.3
 
 jobs:
   compare:

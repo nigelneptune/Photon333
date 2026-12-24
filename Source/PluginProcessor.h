@@ -67,6 +67,9 @@ public:
     bool isMonitorOn() const noexcept   { return monitorOn.load(); }
     void setMonitorOn (bool b)          { if (monitorOn.exchange (b) != b) uiStateChanged(); }
     int  getGridPage() const noexcept   { return gridPage.load(); }
+    /** Envelope the monitor edits: 0 = Amp, 1 = Filter. */
+    int  getMonitorTarget() const noexcept { return monitorTarget.load(); }
+    void setMonitorTarget (int t)       { t = juce::jlimit (0, 1, t); if (monitorTarget.exchange (t) != t) uiStateChanged(); }
     void setGridPage (int p)            { if (gridPage.exchange (p) != p) uiStateChanged(); }
     struct BrowserState { juce::String category, tag, key; };
     BrowserState browserState;                                         // last library selection (message thread)
@@ -130,6 +133,10 @@ private:
     void readParams (Photon::dsp::VoiceParams&, Photon::SeqSettings&, int& lfoRate, int& lfoShape) const noexcept;
     void readFxParams() noexcept;
     float lfoValue (double ppq, int rate, int shape) const noexcept;
+    void startNote (int note, bool accent, bool slide, float accentAmt = 1.f) noexcept;    // both sides
+    void stopNote() noexcept;
+    void startRightVoice (const Photon::dsp::VoiceParams& rightParams) noexcept;
+    float spreadAmount() const noexcept;                // 0..1; 0 on a mono track
     void handleMidi (const juce::MidiMessage&, bool seqOwnsVoice) noexcept;
     void handleMidiGroup (juce::MidiBufferIterator begin, juce::MidiBufferIterator end, bool seqOwnsVoice) noexcept;
     bool isHeld (int note) const noexcept;
@@ -140,7 +147,13 @@ private:
     int  paramIndex (const juce::String& id) const;
 
     std::unique_ptr<RawParams> raw;
-    Photon::dsp::Voice voice;
+    // Spread at 0 %: `voice` alone, copied to both channels. Above 0 %: `voiceR` is a second,
+    // slightly different voice for the right side. It sleeps (no CPU) whenever Spread is 0.
+    Photon::dsp::Voice voice, voiceR;
+    bool  rightOn = false;
+    float rightMix = 0.f, rightStep = 0.001f;           // fades the right voice in and out
+    Photon::dsp::OnePoleLP bassKeep1, bassKeep2;        // keep the low end identical on both sides
+    Photon::dsp::Smooth fxTrimGain;
     Photon::dsp::Phaser phaser;
     Photon::dsp::Chorus chorus;
     Photon::dsp::OutputStage output;
@@ -148,13 +161,13 @@ private:
 
     // Eco (2x) / HQ (4x): both prepared up front; latency is always reported as the
     // (measured) HQ figure and Eco is delay-compensated, so switching never changes host latency.
-    std::unique_ptr<juce::dsp::Oversampling<float>> osHQ, osEco;
-    std::vector<float> ecoDelay; int ecoDelayLen = 0, ecoDelayPos = 0;
+    std::unique_ptr<juce::dsp::Oversampling<float>> osHQ, osEco, osHQR, osEcoR;
+    std::vector<float> ecoDelay, ecoDelayR; int ecoDelayLen = 0, ecoDelayPos = 0;
     std::atomic<int> osActive { 1 };
     enum class Fade { Idle, Out, In } osFadeState = Fade::Idle;
     float osFade = 1.f, osFadeStep = 0.01f;
 
-    juce::AudioBuffer<float> mono;
+    juce::AudioBuffer<float> work;                      // left, right at the base rate
     static constexpr int kChunk = 32;                   // modulation / event granularity (base rate)
 
     std::array<Photon::SeqEvent, Photon::Sequencer::kMaxEvents> seqEvents {};
@@ -185,7 +198,7 @@ private:
     std::atomic<float> liveCutoff { 500.f }, liveBpm { 120.f }, liveGr { 0.f };
     std::atomic<bool> liveRunning { false };
     std::atomic<bool> basicMode { false }, monitorOn { true }, scopeActive { false };
-    std::atomic<int> gridPage { 0 }, stateRevision { 0 }, scopePos { 0 };
+    std::atomic<int> gridPage { 0 }, monitorTarget { 0 }, stateRevision { 0 }, scopePos { 0 };
     std::array<std::atomic<float>, (size_t) kScopeSize> scope {};
     std::atomic<double> preparedRate { 44100.0 };
     std::atomic<int> preparedBlock { 0 }, lastBlock { 0 };

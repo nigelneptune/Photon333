@@ -209,9 +209,9 @@ int main()
             for (int block = 0; block < 40; ++block)
             {
                 for (size_t i = 0; i < in.size(); ++i) in[i] = 0.5f * std::sin (6.2831853f * 0.0023f * (float) i * (1.f + (float) block));
-                L = in;
-                ph.process (L.data(), (int) L.size());
-                ch.process (L.data(), L.data(), R.data(), (int) L.size());
+                L = in; R = in;
+                ph.process (L.data(), R.data(), (int) L.size());
+                ch.process (L.data(), R.data(), (int) L.size());
                 for (size_t i = 0; i < in.size(); ++i)
                 {
                     finite &= std::isfinite (L[i]) && std::isfinite (R[i]);

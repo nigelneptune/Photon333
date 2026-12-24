@@ -42,6 +42,8 @@ struct VoiceParams
     float envCurve = 0.f;                   // -1 snappy ... 0 exponential ... +1 round
     bool  phaseReset = true;                // oscillators restart with every plucked note
     PedalParams pedal;
+    // v0.1.4: how this side of a stereo pair differs from the other (all 0 = mono)
+    float detuneCt = 0.f, cutShiftOct = 0.f, startPhase = 0.f;
     bool operator== (const VoiceParams&) const = default;
 };
 
@@ -53,6 +55,8 @@ public:
     void reset();
 
     void setParams (const VoiceParams& p) noexcept;       // updates smoother targets
+    /** Own noise and drift, so a copied voice is not a carbon copy of the first. */
+    void decorrelate() noexcept { rng.s ^= 0x5BD1E995u; if (rng.s == 0) rng.s = 1; }
     void setLfo (float bipolar) noexcept { lfo = bipolar; }
 
     /** note: MIDI note number (already transposed). slide: legato glide, no retrigger.

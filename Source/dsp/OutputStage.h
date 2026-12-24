@@ -7,9 +7,10 @@ namespace Photon::dsp
 /** Base-rate output stage: Output Boost -> Haas-safe micro width -> safety ceiling.
     All buffers are allocated in prepare(); process() is allocation- and lock-free.
 
-    Width is mid/side: L = m + s, R = m - s, with s a short-delayed, high-passed copy
-    of the mono signal. L + R == 2m exactly, so the mono fold-down is untouched and
-    the bass stays centred. Width 0 % is bit-identical dual-mono. */
+    Width works on the side signal only: it opens up whatever stereo is already there and
+    adds a short-delayed, high-passed copy of the middle with opposite signs. L + R never
+    changes, so the mono fold-down is untouched and the bass stays centred. At 0 % the
+    input passes through as it is. */
 class OutputStage
 {
 public:
@@ -19,7 +20,7 @@ public:
         delay.assign (4096, 0.f);
         widx = 0;
         delaySamples = std::clamp ((int) std::lround (0.0009 * sampleRate), 1, 4000);   // 0.9 ms
-        sideHpLp.reset(); sideHpLp.setCutoff (220.f, fs);
+        sideHpLp.reset(); sideHpLp.setCutoff (150.f, fs);
         relCoef = std::exp (-1.f / (0.120f * fs));                                     // 120 ms release
         boost.setLength ((int) (0.05f * fs)); width.setLength ((int) (0.05f * fs));
         boost.snap (boost.target > 0.f ? boost.target : 1.f); width.snap (width.target);
@@ -29,11 +30,11 @@ public:
     void setTargets (float boostDb, float widthPct, bool limiter) noexcept
     {
         boost.set (dbToGain (boostDb));
-        width.set (std::clamp (widthPct, 0.f, 100.f) * 0.01f * 0.35f);   // 100 % = gentle, not phasey
+        width.set (std::clamp (widthPct, 0.f, 100.f) * 0.01f);
         limiterOn = limiter;
     }
 
-    /** Stereo in (identical channels when the chorus is off) -> L/R (R may be nullptr for a mono bus). */
+    /** Stereo in (identical channels while the patch is mono) -> L/R (R may be nullptr for a mono bus). */
     void process (const float* inL, const float* inR, float* L, float* R, int n) noexcept
     {
         for (int i = 0; i < n; ++i)
@@ -45,7 +46,8 @@ public:
             widx = (widx + 1) & ((int) delay.size() - 1);              // size is a power of two
             const float d = delay[(size_t) ridx];
             const float hp = d - sideHpLp.process (d);                   // keep lows mono
-            const float s = hp * width.next();
+            const float w = width.next();
+            const float s = 0.6f * w * (hp + 0.5f * (ml - mr));
 
             float l = ml + s, r = mr - s;
 

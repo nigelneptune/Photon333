@@ -115,12 +115,33 @@ InlineValueEditor::InlineValueEditor (juce::RangedAudioParameter& p)
       att (p, [this] (float) { shown = valueText (param); repaint(); }, nullptr)
 {
     shown = valueText (param);
-    setTooltip ("Double-click to type a value (Enter = set, Esc = cancel)");
+    setTooltip ("Double-click to type a value (Enter = set, Esc = cancel, or click away)");
     setMouseCursor (juce::MouseCursor::IBeamCursor);
     att.sendInitialUpdate();
 }
 
-InlineValueEditor::~InlineValueEditor() { editor.reset(); }
+InlineValueEditor::~InlineValueEditor() { listenForClicks (false); editor.reset(); }
+
+// Knobs and panels never take keyboard focus, so clicking them does not tell the text box it
+// is finished. Listen to the whole window instead, for as long as the box is open.
+void InlineValueEditor::listenForClicks (bool on)
+{
+    if (clickSource != nullptr) clickSource->removeMouseListener (this);
+    clickSource = on ? getTopLevelComponent() : nullptr;
+    if (clickSource != nullptr) clickSource->addMouseListener (this, true);
+}
+
+void InlineValueEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (editor == nullptr || finishing) return;
+    if (e.originalComponent == this || editor.get() == e.originalComponent || editor->isParentOf (e.originalComponent)) return;
+    clickedAway();
+}
+
+void InlineValueEditor::clickedAway()
+{
+    if (editor != nullptr) finish (editor->getText().trim() != textAtStart.trim());
+}
 
 void InlineValueEditor::paint (juce::Graphics& g)
 {
@@ -154,13 +175,15 @@ void InlineValueEditor::beginEdit()
     e.setColour (juce::TextEditor::focusedOutlineColourId, accent);
     e.setIndents (2, 0);
     e.setSelectAllWhenFocused (true);
-    e.setText (param.getCurrentValueAsText(), false);
+    textAtStart = valueText (param);
+    e.setText (textAtStart, false);
     e.onReturnKey = [this] { finish (true); };
     e.onEscapeKey = [this] { finish (false); };
-    e.onFocusLost = [this] { finish (false); };
+    e.onFocusLost = [this] { clickedAway(); };           // the DAW or another window took over
     addAndMakeVisible (e);
     resized();
     e.grabKeyboardFocus();
+    listenForClicks (true);
     e.selectAll();                                   // current value pre-highlighted
     repaint();
 }
@@ -170,6 +193,7 @@ void InlineValueEditor::finish (bool commit)
     if (editor == nullptr || finishing) return;
     finishing = true;                                // Return + focus-loss must not both fire
     const auto text = editor->getText();
+    listenForClicks (false);
 
     // Delete the editor *after* this callback returns (we are inside its key handler).
     juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<InlineValueEditor> (this)]
@@ -178,7 +202,7 @@ void InlineValueEditor::finish (bool commit)
     });
     editor->setVisible (false);
 
-    if (commit)
+    if (commit && text.trim() != textAtStart.trim())         // the box shows a rounded value: do not write that back
         if (auto v = parseValueText (param, text))
         {
             att.setValueAsCompleteGesture (param.convertFrom0to1 (*v));

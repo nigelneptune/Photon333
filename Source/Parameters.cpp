@@ -153,6 +153,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     add (new APF (id (pid::phaserFb),    "Phaser Feedback", NR (0.f, 1.f), 0.35f));
     add (new APF (id (pid::phaserMix),   "Phaser Mix", NR (0.f, 1.f), 0.7f));
 
+    // ---- v0.1.4 (appended only) ---------------------------------------------------
+    add (new APF (id (pid::stereoSpread), "Stereo Spread", NR (0.f, 100.f, 1.f), 0.f, unit ("%")));
+    add (new APF (id (pid::fxTrim),       "FX Trim", NR (-12.f, 6.f, 0.1f), 0.f, unit ("dB")));
+
     return { p.begin(), p.end() };
 }
 

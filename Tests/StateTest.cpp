@@ -63,6 +63,8 @@ static const char* const newIn013[] = {
     pid::chorusOn, pid::chorusStyle, pid::chorusRate, pid::chorusDepth, pid::chorusMix,
     pid::phaserOn, pid::phaserRate, pid::phaserDepth, pid::phaserFb, pid::phaserMix };
 
+static const char* const newIn014[] = { pid::stereoSpread, pid::fxTrim };
+
 /** Four full-length notes, one per beat at 124 BPM, each "on" sent before the previous "off". */
 static bool backToBackNotes()
 {
@@ -107,6 +109,7 @@ static bool backToBackNotes()
 static void printSnapshot (const char* name, bool basic, int skin)
 {
     PhotonProcessor p;
+    if (! basic) { p.loadPreset (23); p.setMonitorTarget (skin == 0 ? 1 : 0); }
     p.setSkin (skin); p.setBasicMode (basic); p.setEditorScale (1.f);
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
     const auto image = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.f);
@@ -136,7 +139,7 @@ bool runStateTests()
     Photon::Step st; st.note = 5; st.octave = 1; st.accent = true; st.slide = true;
     a.bank.set (3, 17, st);
     a.bank.names[3] = "Test Pattern";
-    a.setSkin (1); a.setBasicMode (true); a.setMonitorOn (false); a.setGridPage (2); a.setEditorScale (1.1f);
+    a.setSkin (1); a.setBasicMode (true); a.setMonitorOn (false); a.setMonitorTarget (1); a.setGridPage (2); a.setEditorScale (1.1f);
     a.browserState = { "777 Patterns", "", "777 Patterns/x" };
 
     juce::MemoryBlock saved;
@@ -146,7 +149,7 @@ bool runStateTests()
     b.setStateInformation (saved.getData(), (int) saved.getSize());
     ok &= check (sameParams (a, b), "every parameter restored in a new instance");
     ok &= check (a.bank.snapshot() == b.bank.snapshot() && b.bank.names[3] == "Test Pattern", "all patterns and slot names");
-    ok &= check (b.getSkin() == 1 && b.isBasicMode() && ! b.isMonitorOn() && b.getGridPage() == 2
+    ok &= check (b.getSkin() == 1 && b.isBasicMode() && ! b.isMonitorOn() && b.getMonitorTarget() == 1 && b.getGridPage() == 2
                  && std::abs (b.getEditorScale() - 1.1f) < 0.001f && b.browserState.category == "777 Patterns", "UI mode, skin, size, page, browser");
     ok &= check (b.currentPreset() == 7, "preset name");
 
@@ -163,6 +166,21 @@ bool runStateTests()
     set (old, pid::envMode, 1.f); set (old, pid::ampShape, 0.f); set (old, pid::fltCutoff, 432.f);
     juce::MemoryBlock raw;
     old.getStateInformation (raw);
+    // a session saved by v0.1.3: everything but the stereo controls and the monitor target
+    const auto v013 = editXml (raw, [] (juce::XmlElement& x)
+    {
+        for (auto* id : newIn014) removeParam (x, id);
+        x.setAttribute ("version", "0.1.3"); x.setAttribute ("program", 4); x.removeAttribute ("monitorTarget");
+    });
+    {
+        PhotonProcessor d;
+        for (auto* p : d.getParameters()) p->setValueNotifyingHost (0.9f);
+        d.setMonitorTarget (1);
+        d.setStateInformation (v013.getData(), (int) v013.getSize());
+        ok &= check (get (d, pid::stereoSpread) < 0.001f && std::abs (get (d, pid::fxTrim)) < 0.05f && d.getMonitorTarget() == 0
+                     && std::abs (get (d, pid::fltCutoff) - 432.f) < 1.f && d.currentPreset() == 4, "v0.1.3 session: same patch, mono voice");
+    }
+
     const auto v012 = editXml (raw, [] (juce::XmlElement& x)
     {
         for (auto* id : newIn013) removeParam (x, id);
@@ -183,6 +201,7 @@ bool runStateTests()
 
     ok &= backToBackNotes();
     printSnapshot ("full", false, 0);
+    printSnapshot ("hardware", false, 4);
     printSnapshot ("basic", true, 4);
     return ok;
 }

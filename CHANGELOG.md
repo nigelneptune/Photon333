@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.1.4
+
+**True stereo**
+* New **Spread** knob. At 0 % (the default) the synth is one centred voice, identical on both
+  sides. Turn it up and a second complete voice, with its own oscillators, filter and
+  distortion, plays the right side, slightly detuned and filtered apart. The bass stays centred.
+* **Phaser** and **Chorus** are now true stereo: left and right have their own delay lines and
+  all-pass chains and sweep at different points. Both are clearly wider than before.
+* **Width** is stronger, also opens up stereo that is already there, and never changes the mono sum.
+* New **FX Trim** (-12 to +6 dB) after the phaser and chorus. It acts only while one of them is on.
+* On a mono track the plugin plays the single centred voice, so nothing cancels.
+* The VST3 is no longer listed in the "Mono" category.
+* Sessions from older versions keep Spread at 0 %. If they use the chorus, the phaser or Width,
+  those effects sound wider than they did.
+
+**Panel**
+* **Click anywhere to leave a value box.** A number you typed is kept; an untouched, empty or
+  unreadable box leaves the control as it was. Enter still sets and Esc still cancels.
+* **Monitor**: right-click to choose the Amp or Filter envelope, or click its name. Both curves can
+  be dragged. The unexplained "S 57%" is now "SUS", the Sustain of the active envelope.
+* New STEREO section, FX Trim beside BYPASS, Spread in Basic Mode.
+* LEDs no longer glow, corners are squarer, step numbers sit above the cells, and the display
+  shows the loaded preset and MONO / STEREO instead of repeating the product name.
+* Menus close safely if the plugin window is closed while they are open.
+
+**Presets**: 24 Monster Stereo Acid, 25 Twin Phase Drive, 26 Wide Open Blip.
+
 ## v0.1.3
 
 **Project recall**

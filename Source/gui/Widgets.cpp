@@ -159,9 +159,9 @@ void ChoiceSwitch::paint (juce::Graphics& g)
     const auto track = slot();
 
     g.setColour (s.buttonEdge);
-    g.fillRoundedRectangle (track, 5.f);
+    g.fillRoundedRectangle (track, 2.f);
     g.setColour (s.knobRim.withAlpha (0.7f));
-    g.drawRoundedRectangle (track, 5.f, 1.f);
+    g.drawRoundedRectangle (track, 2.f, 1.f);
 
     for (int i = 0; i < n; ++i)
     {
@@ -176,7 +176,7 @@ void ChoiceSwitch::paint (juce::Graphics& g)
     const auto cap = row (juce::jlimit (0, n - 1, index)).withWidth (track.getWidth()).reduced (2.f, 3.f);
     g.setGradientFill (juce::ColourGradient (s.knobCap.brighter (0.5f), cap.getX(), cap.getY(),
                                              s.knobCap.darker (0.2f), cap.getX(), cap.getBottom(), false));
-    g.fillRoundedRectangle (cap, 3.f);
+    g.fillRoundedRectangle (cap, 1.5f);
     g.setColour (s.knobArc);
     g.fillRect (cap.withSizeKeepingCentre (cap.getWidth() - 4.f, 2.f));
 
@@ -227,7 +227,7 @@ juce::int64 OledDisplay::signature() const
                    juce::roundToInt (12.f * std::log2 (juce::jmax (20.f, proc.getLiveCutoff()))),        // semitone steps are plenty
                    juce::roundToInt (proc.getHostBpm() * 10.f), juce::roundToInt (proc.getLimiterGrDb() * 2.f) })
         h = mixSig (h, v);
-    for (auto* id : { pid::seqLength, pid::seqPattern, pid::seqRate, pid::seqSwing, pid::fltSlope, pid::remixOn })
+    for (auto* id : { pid::seqLength, pid::seqPattern, pid::seqRate, pid::seqSwing, pid::fltSlope, pid::remixOn, pid::stereoSpread })
         h = mixSig (h, juce::roundToInt (val (id) * 10.f));
     if (fresh)
         if (auto* p = proc.apvts.getParameter (touchedId)) h = mixSig (h, juce::roundToInt (p->getValue() * 100000.f));
@@ -260,9 +260,9 @@ void OledDisplay::paint (juce::Graphics& g)
     const auto& s = skinOf (*this);
     auto r = getLocalBounds().toFloat();
 
-    g.setColour (s.oledFrame); g.fillRoundedRectangle (r, 6.f);
+    g.setColour (s.oledFrame); g.fillRoundedRectangle (r, 3.f);
     auto screen = r.reduced (5.f);
-    g.setColour (s.oledBg); g.fillRoundedRectangle (screen, 3.f);
+    g.setColour (s.oledBg); g.fillRoundedRectangle (screen, 1.5f);
 
     g.setColour (juce::Colours::black.withAlpha (0.18f));
     for (float y = screen.getY(); y < screen.getBottom(); y += 2.f)
@@ -327,12 +327,15 @@ void OledDisplay::paint (juce::Graphics& g)
     {
         g.setFont (monoFont (juce::jmin (24.f, mid.getHeight() * 0.7f), true));
         g.setColour (s.oledText);
-        g.drawText ("PHOTON 333", mid.removeFromTop (mid.getHeight() * 0.6f), juce::Justification::centredLeft);
+        // The product name is already on the faceplate: this screen shows what is loaded.
+        const int prog = proc.currentPreset();
+        g.drawFittedText (prog >= 0 ? proc.presetName (prog).toUpperCase() : juce::String ("INIT / USER"),
+                          mid.removeFromTop (mid.getHeight() * 0.6f).toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
         g.setFont (monoFont (12.f));
         g.setColour (s.oledText.withAlpha (0.7f));
-        const int prog = proc.currentPreset();
-        juce::String sub = prog >= 0 ? proc.presetName (prog).toUpperCase() : juce::String ("INIT / USER");
         const auto& patName = proc.bank.names[(size_t) juce::jlimit (0, kNumPatterns - 1, pattern - 1)];
+        const int spread = juce::roundToInt (val (pid::stereoSpread));
+        juce::String sub = spread > 0 ? "STEREO " + juce::String (spread) + "%" : juce::String ("MONO VOICE");
         if (patName.isNotEmpty()) sub << "  |  " << patName.toUpperCase();
         g.drawFittedText (sub, mid.toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
     }
@@ -365,6 +368,7 @@ void OledDisplay::paint (juce::Graphics& g)
 
 // ======================================================================== StepGrid
 static constexpr float laneWeight[] = { 1.0f, 2.1f, 1.0f, 0.9f, 0.9f, 0.9f, 1.0f, 0.9f };
+static constexpr float kNumberStrip = 11.f;                 // step numbers sit above the cells
 static const char* laneName[] = { "GATE", "NOTE", "OCT", "ACCENT", "SLIDE", "TIE", "PROB", "RATCHET" };
 static const char* noteNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
@@ -394,8 +398,8 @@ void StepGrid::timerCallback()
 juce::Rectangle<float> StepGrid::cell (int lane, int col) const
 {
     float total = 0.f; for (auto w : laneWeight) total += w;
-    const float h = (float) getHeight();
-    float y = 0.f;
+    const float h = (float) getHeight() - kNumberStrip;
+    float y = kNumberStrip;
     for (int l = 0; l < lane; ++l) y += laneWeight[l] / total * h;
     const float lh = laneWeight[lane] / total * h;
     const float cw = ((float) getWidth() - labelW) / 16.f;
@@ -515,7 +519,7 @@ void StepGrid::paint (juce::Graphics& g)
 
         g.setColour (sk.legendDim.withAlpha (alpha));
         g.setFont (panelFont (8.5f));
-        g.drawText (juce::String (idx + 1), cell (0, c).withHeight (10.f).translated (0.f, -1.f), juce::Justification::centredTop);
+        g.drawText (juce::String (idx + 1), cell (0, c).withY (0.f).withHeight (kNumberStrip + 1.f), juce::Justification::centred);
     }
 }
 

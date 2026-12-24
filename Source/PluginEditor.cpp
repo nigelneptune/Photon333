@@ -51,30 +51,31 @@ PhotonPanel::PhotonPanel (PhotonProcessor& p, SkinLookAndFeel& l)
         { K (pid::lfoRate, "Rate"), K (pid::lfoShape, "Shape"), K (pid::lfoDest, "Dest"), K (pid::lfoAmt, "Amount") } });
 
     // ---- Row 4: ENVELOPE | MONITOR | 777 / 303 MODS | PERFORMANCE | OUTPUT ----------------------
-    rows.push_back ({ { "ENVELOPE", { 20, 486, 450, 134 } },
+    rows.push_back ({ { "ENVELOPE", { 20, 486, 440, 134 } },
         { E (pid::envMode, "Mode", { "303", "Blip" }), K (pid::ampAttack, "Attack"), K (pid::envCurve, "Curve"),
           K (pid::fenvSustain, "Flt Sustain"), K (pid::accFltDecay, "Acc Flt Dec"), B (pid::oscRetrig, "TIGHT") } });
-    extraSections.push_back ({ "MONITOR", { 480, 486, 270, 134 } });
-    rows.push_back ({ { "777 / 303 MODS", { 760, 486, 330, 134 } },
+    extraSections.push_back ({ "MONITOR", { 470, 486, 240, 134 } });
+    rows.push_back ({ { "777 / 303 MODS", { 720, 486, 310, 134 } },
         { B (pid::modEnvPlus, "ENV MOD+"), B (pid::modAccPlus, "ACCENT+"), K (pid::modRubber, "Rubber"),
           K (pid::preDrive, "Pre Drive"), B (pid::modZeroGlide, "0 GLIDE") } });
-    rows.push_back ({ { "PERFORM", { 1100, 486, 130, 134 } },
-        { M (pid::manAccent, "MAN ACC"), M (pid::manSlide, "MAN SLD") } });
-    rows.push_back ({ { "OUTPUT", { 1240, 486, 220, 134 } },
-        { S (pid::outBoost, "Boost", { "0 dB", "+6", "+12" }), B (pid::outLimiter, "LIMITER"), K (pid::outWidth, "Width"),
+    rows.push_back ({ { "MANUAL", { 1040, 486, 110, 134 } },
+        { M (pid::manAccent, "ACC"), M (pid::manSlide, "SLIDE") } });
+    rows.push_back ({ { "STEREO", { 1160, 486, 120, 134 } }, { K (pid::stereoSpread, "Spread"), K (pid::outWidth, "Width") } });
+    rows.push_back ({ { "OUTPUT", { 1290, 486, 170, 134 } },
+        { S (pid::outBoost, "Boost", { "0 dB", "+6", "+12" }), B (pid::outLimiter, "LIMIT"),
           S (pid::osMode, "Quality", { "Eco", "HQ" }) } });
 
     // ---- Row 5: effects ---------------------------------------------------------------------------
-    rows.push_back ({ { "DISTORTION", { 20, 626, 500, 134 } },
+    rows.push_back ({ { "DISTORTION", { 20, 626, 480, 134 } },
         { B (pid::distOn, "ON"), K (pid::distType, "Type"), K (pid::distDrive, "Drive"), K (pid::distTone, "Tone"),
           K (pid::distMix, "Mix"), K (pid::distTrim, "Trim") } });
-    rows.push_back ({ { "CHORUS", { 530, 626, 400, 134 } },
+    rows.push_back ({ { "CHORUS", { 510, 626, 380, 134 } },
         { B (pid::chorusOn, "ON"), K (pid::chorusStyle, "Style"), K (pid::chorusRate, "Rate"), K (pid::chorusDepth, "Depth"),
           K (pid::chorusMix, "Blend") } });
-    rows.push_back ({ { "PHASER", { 940, 626, 400, 134 } },
+    rows.push_back ({ { "PHASER", { 900, 626, 370, 134 } },
         { B (pid::phaserOn, "ON"), K (pid::phaserRate, "Rate"), K (pid::phaserDepth, "Depth"), K (pid::phaserFb, "Feedback"),
           K (pid::phaserMix, "Mix") } });
-    rows.push_back ({ { "MASTER FX", { 1350, 626, 110, 134 } }, { B (pid::fxBypass, "BYPASS") } });
+    rows.push_back ({ { "MASTER FX", { 1280, 626, 180, 134 } }, { K (pid::fxTrim, "FX Trim"), B (pid::fxBypass, "BYPASS") } });
 
     // ---- Sequencer strip ------------------------------------------------------------------------
     rows.push_back ({ { "CLOCK", { 20, 772, 330, 150 } },
@@ -370,7 +371,7 @@ void PhotonPanel::showParamMenu (const juce::String& id)
     if (proc.isLearning()) m.addItem ("Cancel MIDI Learn", [this] { proc.cancelMidiLearn(); });
     m.addSeparator();
     m.addItem ("Reset to default", [p] { p->beginChangeGesture(); p->setValueNotifyingHost (p->getDefaultValue()); p->endChangeGesture(); });
-    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition());
+    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition().withDeletionCheck (*this));
 }
 
 void PhotonPanel::showMainMenu()
@@ -388,15 +389,20 @@ void PhotonPanel::showMainMenu()
     juce::PopupMenu safety;
     safety.addItem ("Safety Limiter (-1 dBFS ceiling)", true, val (pid::outLimiter) > 0.5f,
                     [this, on = val (pid::outLimiter) > 0.5f] { setParam (pid::outLimiter, on ? 0.f : 1.f); });
+    const float sp = val (pid::stereoSpread);
+    for (int pct : { 0, 30, 60, 100 })
+        safety.addItem ("Stereo Spread " + juce::String (pct) + "%" + (pct == 0 ? " (mono voice)" : ""), true, std::abs (sp - (float) pct) < 0.5f,
+                        [this, pct] { setParam (pid::stereoSpread, (float) pct); });
+    safety.addSeparator();
     const float w = val (pid::outWidth);
     for (int pct : { 0, 15, 30, 50, 100 })
-        safety.addItem ("Stereo Width " + juce::String (pct) + "%" + (pct == 0 ? " (mono)" : ""), true, std::abs (w - (float) pct) < 0.5f,
+        safety.addItem ("Stereo Width " + juce::String (pct) + "%" + (pct == 0 ? " (off)" : ""), true, std::abs (w - (float) pct) < 0.5f,
                         [this, pct] { setParam (pid::outWidth, (float) pct); });
     safety.addSeparator();
     const int os = (int) val (pid::osMode);
     safety.addItem ("Oversampling: Eco / Draft (2x)", true, os == 0, [this] { setParam (pid::osMode, 0.f); });
     safety.addItem ("Oversampling: HQ (4x)",          true, os == 1, [this] { setParam (pid::osMode, 1.f); });
-    m.addSubMenu ("Output, Width & Quality", safety);
+    m.addSubMenu ("Output, Stereo & Quality", safety);
 
     juce::PopupMenu scale;
     for (int pct : { 75, 100, 125, 150 })
@@ -446,7 +452,7 @@ void PhotonPanel::showMainMenu()
 
     m.addSeparator();
     m.addItem ("About Neptune Photon 333...", [this] { showAbout(); });
-    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition());
+    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition().withDeletionCheck (*this));
 }
 
 static juce::File userPresetDir()
@@ -484,10 +490,12 @@ void PhotonPanel::loadUserPreset()
                               proc.snapshotPatterns();
                               // a preset changes the sound, not the view you are working in
                               const bool wasBasic = proc.isBasicMode(), wasMonitor = proc.isMonitorOn();
+                              const int wasTarget = proc.getMonitorTarget();
                               const float wasScale = proc.getEditorScale();
                               proc.setStateInformation (mb.getData(), (int) mb.getSize());
                               proc.setBasicMode (wasBasic);
                               proc.setMonitorOn (wasMonitor);
+                              proc.setMonitorTarget (wasTarget);
                               proc.setEditorScale (wasScale);
                               proc.clearPresetName();
                               syncFromState();
@@ -575,7 +583,7 @@ void PhotonPanel::paintBackground (juce::Graphics& g)
     drawFaceplate (g);
     const auto& s = lnf.skin();
     g.setFont (panelFont (11.f, false));
-    drawLegend (g, s, "PRECISION AUDIOWARE  /  MONOPHONIC BASSLINE SYNTHESIZER", { 214.f, 10.f, 470.f, 38.f },
+    drawLegend (g, s, "PRECISION AUDIOWARE  /  STEREO BASSLINE SYNTHESIZER", { 214.f, 10.f, 470.f, 38.f },
                 juce::Justification::centredLeft, s.legendDim);
     g.setFont (panelFont (34.f));
     drawLegend (g, s, "PHOTON 333", juce::Rectangle<float> (W - 290.f, H - 72.f, 270.f, 44.f), juce::Justification::centredRight, s.legend);

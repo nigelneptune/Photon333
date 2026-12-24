@@ -29,7 +29,8 @@ struct PhotonProcessor::RawParams
                        *manAccent, *manSlide,
                        *attack, *ampSustain, *fltSustain, *envCurve, *retrig, *fxBypass,
                        *distOn, *distType, *distDrive, *distTone, *distMix, *distTrim,
-                       *chOn, *chStyle, *chRate, *chDepth, *chMix, *phOn, *phRate, *phDepth, *phFb, *phMix;
+                       *chOn, *chStyle, *chRate, *chDepth, *chMix, *phOn, *phRate, *phDepth, *phFb, *phMix,
+                       *spread, *fxTrim;
 };
 
 PhotonProcessor::PhotonProcessor()
@@ -86,6 +87,7 @@ void PhotonProcessor::cacheParams()
     r.chDepth = r.get (s, pid::chorusDepth); r.chMix = r.get (s, pid::chorusMix);
     r.phOn = r.get (s, pid::phaserOn);      r.phRate = r.get (s, pid::phaserRate);   r.phDepth = r.get (s, pid::phaserDepth);
     r.phFb = r.get (s, pid::phaserFb);      r.phMix = r.get (s, pid::phaserMix);
+    r.spread = r.get (s, pid::stereoSpread); r.fxTrim = r.get (s, pid::fxTrim);
 }
 
 bool PhotonProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -116,24 +118,72 @@ static int measureDecimatorLatency (juce::dsp::Oversampling<float>& os, int fact
     return best;
 }
 
+/** The two sides of the stereo voice: the same patch, tuned and filtered a little apart. */
+static dsp::VoiceParams sideParams (dsp::VoiceParams v, float spread, bool right) noexcept
+{
+    const float s = right ? spread : -spread;
+    v.detuneCt    = 6.f * s;
+    v.cutShiftOct = 0.16f * s;
+    v.startPhase  = right ? 0.12f * spread : 0.f;      // wide from the very first cycle of a short note
+    return v;
+}
+
+float PhotonProcessor::spreadAmount() const noexcept
+{
+    // A mono track gets the plain centred voice: folding two detuned sides together would only
+    // add phasing (and cost CPU).
+    return getMainBusNumOutputChannels() > 1 ? juce::jlimit (0.f, 1.f, raw->spread->load (std::memory_order_relaxed) * 0.01f) : 0.f;
+}
+
+/** Splits the right side off from whatever the voice is doing right now. */
+void PhotonProcessor::startRightVoice (const dsp::VoiceParams& rightParams) noexcept
+{
+    static_assert (std::is_trivially_copyable_v<dsp::Voice>, "copied on the audio thread");
+    voiceR = voice;
+    voiceR.decorrelate();
+    voiceR.setParams (rightParams);
+    osHQR->reset(); osEcoR->reset();
+    std::fill (ecoDelayR.begin(), ecoDelayR.end(), 0.f);
+    bassKeep1.reset(); bassKeep2.reset();
+    rightOn = true;
+    rightMix = -0.15f;                                  // a few silent ms while its decimator fills
+}
+
+void PhotonProcessor::startNote (int note, bool accent, bool slide, float accentAmt) noexcept
+{
+    voice.noteOn (note, accent, slide, accentAmt);
+    if (rightOn) voiceR.noteOn (note, accent, slide, accentAmt);
+}
+
+void PhotonProcessor::stopNote() noexcept
+{
+    voice.noteOff();
+    if (rightOn) voiceR.noteOff();
+}
+
 void PhotonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     samplesPerBlock = juce::jmax (1, samplesPerBlock);
     using OS = juce::dsp::Oversampling<float>;
     osHQ  = std::make_unique<OS> (1, 2, OS::filterHalfBandFIREquiripple, true,  true);   // 4x, max quality
     osEco = std::make_unique<OS> (1, 1, OS::filterHalfBandFIREquiripple, false, true);   // 2x, light
-    osHQ->initProcessing ((size_t) samplesPerBlock);
-    osEco->initProcessing ((size_t) samplesPerBlock);
-    osHQ->reset(); osEco->reset();
+    osHQR  = std::make_unique<OS> (1, 2, OS::filterHalfBandFIREquiripple, true,  true);  // right side: only runs
+    osEcoR = std::make_unique<OS> (1, 1, OS::filterHalfBandFIREquiripple, false, true);  // while Spread is up
+    for (auto* os : { osHQ.get(), osEco.get(), osHQR.get(), osEcoR.get() })
+    {
+        os->initProcessing ((size_t) samplesPerBlock);
+        os->reset();
+    }
 
     const int latHQ  = measureDecimatorLatency (*osHQ, 4, samplesPerBlock);
     const int latEco = measureDecimatorLatency (*osEco, 2, samplesPerBlock);
     ecoDelayLen = juce::jmax (0, latHQ - latEco);
     ecoDelay.assign ((size_t) (ecoDelayLen + 1), 0.f);
+    ecoDelayR.assign ((size_t) (ecoDelayLen + 1), 0.f);
     ecoDelayPos = 0;
     setLatencySamples (latHQ);                       // constant in both modes
 
-    mono.setSize (2, samplesPerBlock, false, true, false);      // channel 1: right side after the chorus
+    work.setSize (2, samplesPerBlock, false, true, false);
 
     osActive.store (raw->osMode->load() > 0.5f ? 1 : 0);
     osFadeState = Fade::Idle; osFade = 1.f;
@@ -142,9 +192,16 @@ void PhotonProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     // Start from the real settings, so nothing glides in from defaults after a project load.
     dsp::VoiceParams vp; SeqSettings ss; int lr = 0, ls = 0;
     readParams (vp, ss, lr, ls);
-    voice.setParams (vp);
+    const float spread = spreadAmount();
+    voice.setParams (sideParams (vp, spread, false));
     voice.prepare (sampleRate * (osActive.load() == 1 ? 4.0 : 2.0));
+    rightStep = 1.f / (float) juce::jmax (1.0, 0.030 * sampleRate);
+    bassKeep1.setCutoff (90.f, (float) sampleRate); bassKeep2.setCutoff (90.f, (float) sampleRate);
+    rightOn = false; rightMix = 0.f;
+    if (spread > 0.f) { startRightVoice (sideParams (vp, spread, true)); rightMix = 1.f; }
+    fxTrimGain.setLength ((int) (0.020 * sampleRate));
     readFxParams();
+    fxTrimGain.finish();
     phaser.prepare ((float) sampleRate);
     chorus.prepare ((float) sampleRate);
     silentRun = 0;
@@ -208,6 +265,7 @@ void PhotonProcessor::readFxParams() noexcept
     ch.on = enabled && f (r.chOn) > 0.5f; ch.style = (int) std::lround (f (r.chStyle));
     ch.rateHz = f (r.chRate); ch.depth = f (r.chDepth); ch.mix = f (r.chMix);
     chorus.setParams (ch);
+    fxTrimGain.set (ph.on || ch.on ? dsp::dbToGain (f (r.fxTrim)) : 1.f);
 }
 
 float PhotonProcessor::lfoValue (double ppq, int rate, int shape) const noexcept
@@ -269,7 +327,7 @@ void PhotonProcessor::handleMidi (const juce::MidiMessage& m, bool seqOwnsVoice)
         const bool legato = numHeld > 0 && ! isHeld (note);           // repeating a key always plucks
         if (numHeld < (int) held.size()) held[(size_t) numHeld++] = note;
         heldAccent = m.getVelocity() >= 100;                          // velocity >= 100 -> accent
-        voice.noteOn (note, heldAccent, legato);                      // overlapping notes slide (303-style)
+        startNote (note, heldAccent, legato);                      // overlapping notes slide (303-style)
     }
     else if (m.isNoteOff())
     {
@@ -281,13 +339,13 @@ void PhotonProcessor::handleMidi (const juce::MidiMessage& m, bool seqOwnsVoice)
                 --numHeld; break;
             }
         if (seqOwnsVoice) return;
-        if (numHeld > 0) voice.noteOn (held[(size_t) numHeld - 1], heldAccent, true);
-        else             voice.noteOff();
+        if (numHeld > 0) startNote (held[(size_t) numHeld - 1], heldAccent, true);
+        else             stopNote();
     }
     else if (m.isAllNotesOff() || m.isAllSoundOff())
     {
         numHeld = 0;
-        voice.noteOff();
+        stopNote();
     }
     else if (m.isController())
     {
@@ -319,24 +377,28 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     if (n <= 0 || osHQ == nullptr || osEco == nullptr) return;
-    if (n > mono.getNumSamples()) { buffer.clear(); return; }   // host broke its max-block promise
+    if (n > work.getNumSamples()) { buffer.clear(); return; }   // host broke its max-block promise
     lastBlock.store (n, std::memory_order_relaxed);
 
     if (panicRequest.exchange (false))
     {
         numHeld = 0; keyTranspose = 0;
         voice.noteOff(); voice.reset();
+        voiceR.noteOff(); voiceR.reset();
         phaser.reset(); chorus.reset();
     }
     if (seqResetRequest.exchange (false))
     {
         sequencer.reset(); keyTranspose = 0;
-        voice.noteOff();
+        stopNote();
     }
 
     dsp::VoiceParams vp; SeqSettings ss; int lfoRate = 4, lfoShape = 0;
     readParams (vp, ss, lfoRate, lfoShape);
-    voice.setParams (vp);
+    const float spread = spreadAmount();
+    if (spread > 0.f && ! rightOn) startRightVoice (sideParams (vp, spread, true));
+    voice.setParams (sideParams (vp, spread, false));
+    if (rightOn) voiceR.setParams (sideParams (vp, spread, true));
     readFxParams();
 
     static constexpr float boostDb[] = { 0.f, 6.f, 12.f };
@@ -367,14 +429,19 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     liveRunning.store (seqOwns, std::memory_order_relaxed);
 
     // ---- render at the oversampled rate ------------------------------------------------------
-    auto& os = osActive.load (std::memory_order_relaxed) == 1 ? *osHQ : *osEco;
-    const int osMul = osActive.load (std::memory_order_relaxed) == 1 ? 4 : 2;
+    const bool hq = osActive.load (std::memory_order_relaxed) == 1;
+    auto& os  = hq ? *osHQ  : *osEco;
+    auto& osR = hq ? *osHQR : *osEcoR;
+    const int osMul = hq ? 4 : 2;
 
     // The voice overwrites the oversampled buffer, so there is nothing to upsample. Passing a
     // single zero sample returns that buffer without running the up-filters over the block.
-    juce::dsp::AudioBlock<float> base (mono.getArrayOfWritePointers(), 1, (size_t) n);
-    mono.setSample (0, 0, 0.f);
+    juce::dsp::AudioBlock<float> base  (work.getArrayOfWritePointers(),     1, (size_t) n);
+    juce::dsp::AudioBlock<float> baseR (work.getArrayOfWritePointers() + 1, 1, (size_t) n);
+    work.setSample (0, 0, 0.f);
+    work.setSample (1, 0, 0.f);
     float* osData = os.processSamplesUp (base.getSubBlock (0, 1)).getChannelPointer (0);
+    float* osDataR = rightOn ? osR.processSamplesUp (baseR.getSubBlock (0, 1)).getChannelPointer (0) : nullptr;
     bool sounding = false;
 
     const double ppqPerSample = bpm / 60.0 / getSampleRate();
@@ -387,8 +454,8 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         while (si < numSeq && seqEvents[(size_t) si].sample <= pos)
         {
             const auto& e = seqEvents[(size_t) si++];
-            if (e.type == SeqEvent::NoteOn) voice.noteOn (e.note, e.accent, e.slide, e.accAmt);
-            else                            voice.noteOff();
+            if (e.type == SeqEvent::NoteOn) startNote (e.note, e.accent, e.slide, e.accAmt);
+            else                            stopNote();
         }
         while (midiIt != midi.cend() && (*midiIt).samplePosition <= pos)
         {
@@ -402,9 +469,16 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (si < numSeq)              end = juce::jmin (end, juce::jmax (pos + 1, seqEvents[(size_t) si].sample));
         if (midiIt != midi.cend())    end = juce::jmin (end, juce::jmax (pos + 1, (*midiIt).samplePosition));
 
-        voice.setLfo (lfoValue (lfoBase + pos * ppqPerSample, lfoRate, lfoShape));
+        const float lfo = lfoValue (lfoBase + pos * ppqPerSample, lfoRate, lfoShape);
+        voice.setLfo (lfo);
         voice.render (osData + (size_t) pos * (size_t) osMul, (end - pos) * osMul);
         sounding |= ! voice.isIdle();
+        if (rightOn)
+        {
+            voiceR.setLfo (lfo);
+            voiceR.render (osDataR + (size_t) pos * (size_t) osMul, (end - pos) * osMul);
+            sounding |= ! voiceR.isIdle();
+        }
         pos = end;
     }
     while (midiIt != midi.cend()) { handleMidi ((*midiIt).getMessage(), seqOwns); ++midiIt; }
@@ -413,21 +487,44 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     // Asleep: once the filters and effect tails have run out, skip them too.
     silentRun = sounding ? 0 : juce::jmin (silentRun + n, 1 << 28);
     const bool asleep = silentRun > n + juce::roundToInt (getSampleRate() * 0.5);
-    if (asleep) mono.clear (0, 0, n);
-    else        os.processSamplesDown (base);
+    if (asleep) work.clear (0, 0, n);
+    else        { os.processSamplesDown (base); if (rightOn) osR.processSamplesDown (baseR); }
     liveCutoff.store (voice.getCurrentCutoffHz(), std::memory_order_relaxed);
 
-    float* m = mono.getWritePointer (0);
+    float* left  = work.getWritePointer (0);
+    float* right = work.getWritePointer (1);
 
     // Eco latency compensation (keeps the reported latency exact in both modes)
-    if (osActive.load (std::memory_order_relaxed) == 0 && ecoDelayLen > 0)
+    if (! hq && ecoDelayLen > 0)
+    {
+        const bool r = rightOn && ! asleep;
         for (int i = 0; i < n; ++i)
         {
-            const float in = m[i];
-            m[i] = ecoDelay[(size_t) ecoDelayPos];
-            ecoDelay[(size_t) ecoDelayPos] = in;
+            std::swap (left[i], ecoDelay[(size_t) ecoDelayPos]);
+            if (r) std::swap (right[i], ecoDelayR[(size_t) ecoDelayPos]);
             ecoDelayPos = (ecoDelayPos + 1) % ecoDelayLen;
         }
+    }
+
+    // ---- mono -> stereo: the right side is the left plus whatever differs above the bass ------
+    const float rightTarget = spread > 0.f ? 1.f : 0.f;
+    if (rightOn && ! asleep)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            rightMix = rightTarget > rightMix ? juce::jmin (rightTarget, rightMix + rightStep) : juce::jmax (rightTarget, rightMix - rightStep);
+            float d = right[i] - left[i];
+            d -= bassKeep1.process (d);
+            d -= bassKeep2.process (d);
+            right[i] = left[i] + juce::jmax (0.f, rightMix) * d;
+        }
+    }
+    else
+    {
+        if (rightOn) rightMix = rightTarget;               // silent: nothing to fade
+        work.copyFrom (1, 0, work, 0, 0, n);
+    }
+    if (rightOn && spread <= 0.f && rightMix <= 0.f) rightOn = false;       // back to one voice
 
     // click-free mode switch
     if (osFadeState != Fade::Idle || osFade < 1.f)
@@ -436,14 +533,17 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         for (int i = 0; i < n; ++i)
         {
             osFade = target > osFade ? juce::jmin (target, osFade + osFadeStep) : juce::jmax (target, osFade - osFadeStep);
-            m[i] *= osFade;
+            left[i] *= osFade; right[i] *= osFade;
         }
         if (osFadeState == Fade::Out && osFade <= 0.f)
         {
             osActive.store (wantOs);
-            voice.prepare (getSampleRate() * (wantOs == 1 ? 4.0 : 2.0));
-            osHQ->reset(); osEco->reset();
+            const double rate = getSampleRate() * (wantOs == 1 ? 4.0 : 2.0);
+            voice.prepare (rate);
+            voiceR.prepare (rate);
+            for (auto* o : { osHQ.get(), osEco.get(), osHQR.get(), osEcoR.get() }) o->reset();
             std::fill (ecoDelay.begin(), ecoDelay.end(), 0.f);
+            std::fill (ecoDelayR.begin(), ecoDelayR.end(), 0.f);
             osFadeState = Fade::In;
         }
         else if (osFadeState == Fade::In && osFade >= 1.f)
@@ -452,22 +552,25 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
     }
 
-    // ---- effects: phaser (mono) -> chorus (mono to stereo) ----------------------------------
-    float* right = mono.getWritePointer (1);
-    if (asleep) mono.clear (1, 0, n);
-    else        { phaser.process (m, n); chorus.process (m, m, right, n); }
-
+    // ---- effects: phaser -> chorus -> trim, all true stereo ----------------------------------
+    if (! asleep)
+    {
+        phaser.process (left, right, n);
+        chorus.process (left, right, n);
+        if (fxTrimGain.moving() || fxTrimGain.cur != 1.f)
+            for (int i = 0; i < n; ++i) { const float g = fxTrimGain.next(); left[i] *= g; right[i] *= g; }
+    }
     if (scopeActive.load (std::memory_order_relaxed))
     {
         int w = scopePos.load (std::memory_order_relaxed);
-        for (int i = 0; i < n; ++i) scope[(size_t) (w++ & (kScopeSize - 1))].store (m[i], std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i) scope[(size_t) (w++ & (kScopeSize - 1))].store (0.5f * (left[i] + right[i]), std::memory_order_relaxed);
         scopePos.store (w & (kScopeSize - 1), std::memory_order_release);
     }
 
     // ---- output stage: boost -> width -> safety ceiling ------------------------------------
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
-    output.process (m, right, L, R, n);
+    output.process (left, right, L, R, n);
     for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
         buffer.copyFrom (ch, 0, L, n);
     liveGr.store (output.getGainReductionDb(), std::memory_order_relaxed);
@@ -672,6 +775,7 @@ void PhotonProcessor::getStateInformation (juce::MemoryBlock& dest)
     state.setProperty ("program", presetIndex, nullptr);
     state.setProperty ("basicMode", basicMode.load(), nullptr);
     state.setProperty ("monitorOn", monitorOn.load(), nullptr);
+    state.setProperty ("monitorTarget", monitorTarget.load(), nullptr);
     state.setProperty ("gridPage", gridPage.load(), nullptr);
     state.setProperty ("browserCategory", browserState.category, nullptr);
     state.setProperty ("browserTag", browserState.tag, nullptr);
@@ -737,6 +841,7 @@ void PhotonProcessor::setStateInformation (const void* data, int size)
     editorScale.store (juce::jlimit (0.5f, 1.5f, (float) tree.getProperty ("editorScale", 0.8f)));
     basicMode.store ((bool) tree.getProperty ("basicMode", false));
     monitorOn.store ((bool) tree.getProperty ("monitorOn", true));
+    monitorTarget.store (juce::jlimit (0, 1, (int) tree.getProperty ("monitorTarget", 0)));
     gridPage.store (juce::jlimit (0, 3, (int) tree.getProperty ("gridPage", 0)));
     browserState = { tree.getProperty ("browserCategory").toString(), tree.getProperty ("browserTag").toString(),
                      tree.getProperty ("browserKey").toString() };

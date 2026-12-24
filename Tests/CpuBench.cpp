@@ -11,9 +11,10 @@ int main()
     constexpr double sr = 48000.0, seconds = 20.0;
     constexpr int block = 256;
 
-    struct Case { const char* name; bool play; float quality; bool oscB; };
+    struct Case { const char* name; bool play; float quality; bool oscB; bool stereo = false; };
     for (const Case& c : { Case { "stopped, HQ", false, 1.f, false }, Case { "playing, HQ", true, 1.f, false },
-                           Case { "playing, Eco", true, 0.f, false }, Case { "playing, HQ, both oscillators + FM", true, 1.f, true } })
+                           Case { "playing, Eco", true, 0.f, false }, Case { "playing, HQ, both oscillators + FM", true, 1.f, true },
+                           Case { "playing, HQ, spread + chorus + phaser", true, 1.f, false, true } })
     {
         PhotonProcessor p;
         auto set = [&p] (const char* id, float v) { if (auto* rp = p.apvts.getParameter (id)) rp->setValueNotifyingHost (rp->convertTo0to1 (v)); };
@@ -25,6 +26,8 @@ int main()
         }
         set (pid::seqSync, 0.f); set (pid::seqRun, c.play ? 1.f : 0.f); set (pid::osMode, c.quality);
         if (c.oscB) { set (pid::oscBLevel, 0.7f); set (pid::pmAmtBA, 0.4f); set (pid::fmAmtB, 0.4f); }
+
+        if (c.stereo) { set ("stereo_spread", 100.f); set ("fx_chOn", 1.f); set ("fx_phOn", 1.f); }   // older versions skip unknown IDs
 
         p.setPlayConfigDetails (0, 2, sr, block);
         p.prepareToPlay (sr, block);

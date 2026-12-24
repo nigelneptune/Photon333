@@ -198,6 +198,20 @@ phase a 55 Hz note could start anywhere in an 18 ms cycle. `PhotonDspTest` measu
 Latency is now measured with an impulse through the decimator only, because the voice writes
 directly into the oversampled buffer and the up-sampling filters are never used.
 
+### v0.1.4 stereo (all grade [E])
+
+| Constant | Value | Why |
+|---|---|---|
+| Spread detune | +/-6 cents at 100 % | wide without sounding out of tune |
+| Spread cutoff offset | +/-0.16 octave | the sides open at slightly different moments |
+| Spread start phase | 0.12 cycle on the right | short plucks are wide from the first cycle |
+| Side high-pass | 90 Hz, 12 dB/oct | bass identical on both sides |
+| Phaser L/R LFO offset | 0.35 cycle | notches move across the field |
+| Chorus wet crossover / gain | 110 Hz / 0.85 (was 180 Hz / 0.6) | an acid bass has little above 200 Hz to widen |
+| Width side gain | 0.6 above 150 Hz (was 0.35 above 220 Hz) | same reason |
+
+`Tests/StereoTest.cpp` measures side level, balance, mono fold-down and bass centring for each.
+
 ### Headroom policy
 Photon behaves like a hardware instrument: factory presets peak at or below **-6 dBFS** at
 0 dB Output Boost (enforced by `PhotonPresetTest` in CI). The safety limiter ceiling is

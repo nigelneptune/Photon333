@@ -116,7 +116,7 @@ void Voice::setParams (const VoiceParams& np) noexcept
 
 void Voice::applyParams() noexcept
 {
-    sCutOct.set (std::log2 (std::max (20.f, p.cutoffHz)));
+    sCutOct.set (std::log2 (std::max (20.f, p.cutoffHz)) + p.cutShiftOct);
     sRes.set (p.res * (cal::resBase + cal::resSpan * p.resMax));
     sGain.set (p.gainDb);
     sFmBA.set (p.pmAmtBA * p.pmAmtBA);
@@ -196,7 +196,7 @@ void Voice::noteOn (int note, bool accent, bool slide, float accentAmt) noexcept
         {
             // Every pluck starts at the saw's own edge. Free-running oscillators start each
             // low note somewhere random in an 18 ms cycle, so the hit lands early or late.
-            phA = phB = 0.f;
+            phA = phB = p.startPhase;
             subStateA = subStateB = -1.f;
             droopA.reset(); droopB.reset();        // no memory of the previous note either
             if (ampEnv < cal::freshLevel)
@@ -292,7 +292,7 @@ void Voice::render (float* out, int n) noexcept
         }
         const float dScale = p.drift * cal::driftCents * 0.01f;
 
-        const float noteA = (p.oscAFixed ? 48.f : curNote) + p.oscAPitch + p.oscAFine * 0.01f + lfoPitch + driftA * dScale;
+        const float noteA = (p.oscAFixed ? 48.f : curNote) + p.oscAPitch + (p.oscAFine + p.detuneCt) * 0.01f + lfoPitch + driftA * dScale;
 
         // Exponential (1 V/oct-style) cross-modulation, using last sample's phases.
         constexpr float semi = 1.f / 12.f;
@@ -301,7 +301,7 @@ void Voice::render (float* out, int n) noexcept
         float incB = 0.f, noteB = 0.f;
         if (oscBActive)
         {
-            noteB = (p.oscBFixed ? 48.f : curNote) + p.oscBPitch + p.oscBFine * 0.01f + lfoPitch
+            noteB = (p.oscBFixed ? 48.f : curNote) + p.oscBPitch + (p.oscBFine - p.detuneCt) * 0.01f + lfoPitch
                   + pEnv * p.pmEnvSt + driftB * dScale;
             incB = std::clamp (440.f * fastExp2 ((noteB - 69.f) * semi
                                                  + sFmAB.next() * cal::fmOctaves * modWave (phA, p.pmShapeAB)), 0.5f, maxHz) * invFs;

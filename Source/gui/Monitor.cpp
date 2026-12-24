@@ -6,7 +6,6 @@ namespace Photon
 {
 WaveMonitor::WaveMonitor (PhotonProcessor& p) : proc (p)
 {
-    setTooltip ("Envelope: drag sideways = Main Decay, up/down = Amp Sustain, wheel = Curve, double-click = reset Curve");
     power.setTooltip ("Monitor power. Off stops its timer, drawing and audio capture.");
     power.setClickingTogglesState (true);
     power.onClick = [this] { proc.setMonitorOn (power.getToggleState()); updateRunning(); };
@@ -28,6 +27,11 @@ void WaveMonitor::updateRunning()
     power.setToggleState (on, juce::dontSendNotification);
     proc.setScopeActive (on && live);
     if (on && live) startTimerHz (24); else stopTimer();
+    const bool filter = editingFilter();
+    setTooltip (juce::String (filter ? "FILTER envelope: drag the point for Decay and Sustain."
+                                     : "AMP envelope: drag the points for Attack, Decay + Sustain, and Release.")
+                + " SUS is Sustain, the level a held note settles at (" + (filter ? "Flt Sustain" : "Amp Sustain")
+                + " knob). Right-click: choose Amp or Filter. Wheel: Curve. Double-click: reset Curve.");
     lastEnv = -1; wasQuiet = false;
     repaint();
 }
@@ -37,13 +41,13 @@ float WaveMonitor::value (const char* id) const { return proc.apvts.getRawParame
 juce::Rectangle<float> WaveMonitor::wavePane() const
 {
     auto r = getLocalBounds().toFloat().reduced (3.f);
-    return r.removeFromLeft (r.getWidth() * 0.46f);
+    return r.removeFromLeft (r.getWidth() * 0.38f);
 }
 
 juce::Rectangle<float> WaveMonitor::envPane() const
 {
     auto r = getLocalBounds().toFloat().reduced (3.f);
-    r.removeFromLeft (r.getWidth() * 0.46f + 3.f);
+    r.removeFromLeft (r.getWidth() * 0.38f + 3.f);
     return r;
 }
 
@@ -51,7 +55,7 @@ void WaveMonitor::resized() { power.setBounds (5, 4, 42, 28); }
 
 juce::int64 WaveMonitor::envSignature() const
 {
-    juce::int64 h = 7;
+    juce::int64 h = 7 + proc.getMonitorTarget();
     for (auto* id : { pid::envMode, pid::ampShape, pid::ampAttack, pid::accDecay, pid::mainDecay, pid::ampSustain, pid::ampRelease,
                       pid::envCurve, pid::fenvDecay, pid::fenvSustain })
         h = (juce::int64) ((juce::uint64) h * 31u + (juce::uint64) juce::roundToInt (value (id) * 1000.f));
@@ -81,48 +85,95 @@ void WaveMonitor::timerCallback()
     wasQuiet = quiet; lastEnv = env;
 }
 
-juce::Path WaveMonitor::envelopePath (juce::Rectangle<float> r, bool filter) const
+// ------------------------------------------------------------------------- envelope model
+bool WaveMonitor::editingFilter() const { return proc.getMonitorTarget() == 1; }
+
+void WaveMonitor::setTarget (bool filter)
 {
-    const bool classic = value (pid::envMode) < 0.5f && value (pid::ampShape) < 0.5f;
-    const float decay   = filter ? value (pid::fenvDecay) : value (pid::accDecay) + value (pid::mainDecay);
-    const float ampLen  = juce::jmax (value (pid::accDecay) + value (pid::mainDecay), value (pid::fenvDecay));
-    const float sustain = value (filter ? pid::fenvSustain : pid::ampSustain);
-    const float attack  = filter ? 1.f : value (pid::ampAttack);
-    const float release = filter ? decay : juce::jmax (14.f, value (pid::ampRelease));
-    const float curve   = value (pid::envCurve);
-    const float gate    = value (pid::ampAttack) + 0.75f * ampLen + 40.f;        // note length shown, ms
-    const float total   = gate * 1.35f + 0.3f * juce::jmin (value (pid::ampRelease), gate);
+    proc.setMonitorTarget (filter ? 1 : 0);
+    updateRunning();
+}
 
-    auto shaped = [curve] (float e) { return e * (1.f + curve * (1.f - e)); };
-    auto held = [&] (float t)
+float WaveMonitor::Shape::at (float t) const
+{
+    auto held = [this] (float ms)
     {
-        if (t < attack) return 1.02f * (1.f - std::exp (-3.93f * t / attack));
-        const float d = t - attack;
-        float v = sustain + (1.f - sustain) * shaped (std::exp (-6.9078f * d / decay));
-        if (classic && ! filter) v *= std::exp (-6.9078f * d / 3600.f);
-        return v;
+        if (ms < attack) return 1.02f * (1.f - std::exp (-3.93f * ms / attack));
+        const float d = ms - attack, e = std::exp (-6.9078f * d / decay);
+        const float v = sustain + (1.f - sustain) * e * (1.f + curve * (1.f - e));
+        return sags ? v * std::exp (-6.9078f * d / 3600.f) : v;
     };
+    return juce::jlimit (0.f, 1.f, t < gate ? held (t) : held (gate) * std::exp (-6.9078f * (t - gate) / release));
+}
 
+WaveMonitor::Shape WaveMonitor::shape (bool filter) const
+{
+    const float ampDecay = value (pid::accDecay) + value (pid::mainDecay), fltDecay = value (pid::fenvDecay);
+    Shape e;
+    e.decay   = filter ? fltDecay : ampDecay;
+    e.sustain = value (filter ? pid::fenvSustain : pid::ampSustain);
+    e.attack  = filter ? 1.f : value (pid::ampAttack);
+    e.release = filter ? fltDecay : juce::jmax (14.f, value (pid::ampRelease));
+    e.curve   = value (pid::envCurve);
+    e.sags    = ! filter && value (pid::envMode) < 0.5f && value (pid::ampShape) < 0.5f;
+    e.gate    = value (pid::ampAttack) + 0.75f * juce::jmax (ampDecay, fltDecay) + 40.f;     // note length shown
+    e.total   = e.gate * 1.35f + 0.3f * juce::jmin (value (pid::ampRelease), e.gate);
+    if (dragging) { e.gate = heldGate; e.total = heldTotal; }
+    return e;
+}
+
+juce::Rectangle<float> WaveMonitor::header() const    { return envPane().reduced (5.f, 3.f).removeFromTop (13.f); }
+juce::Rectangle<float> WaveMonitor::curveArea() const { return envPane().reduced (6.f, 5.f).withTrimmedTop (16.f); }
+juce::Rectangle<float> WaveMonitor::tab (bool filter) const
+{
+    auto h = header();
+    const auto amp = h.removeFromLeft (27.f);
+    return filter ? h.removeFromLeft (39.f) : amp;
+}
+
+juce::Path WaveMonitor::envelopePath (juce::Rectangle<float> r, const Shape& e) const
+{
     juce::Path p;
-    const float atGate = held (gate);
     for (int i = 0; i <= 90; ++i)
     {
-        const float t = total * (float) i / 90.f;
-        const float v = t < gate ? held (t) : atGate * std::exp (-6.9078f * (t - gate) / release);
-        const float x = r.getX() + r.getWidth() * (float) i / 90.f, y = r.getBottom() - r.getHeight() * juce::jlimit (0.f, 1.f, v);
-        if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+        const float k = (float) i / 90.f;
+        const juce::Point<float> pt (r.getX() + r.getWidth() * k, r.getBottom() - r.getHeight() * e.at (e.total * k));
+        if (i == 0) p.startNewSubPath (pt); else p.lineTo (pt);
     }
     return p;
+}
+
+juce::Point<float> WaveMonitor::nodePosition (juce::Rectangle<float> r, const Shape& e, Node n) const
+{
+    const float ms = n == Node::Attack ? e.attack
+                   : n == Node::Decay  ? e.attack + 0.5f * e.decay
+                                       : juce::jmin (e.gate + 0.35f * e.release, e.total * 0.98f);
+    return { r.getX() + r.getWidth() * juce::jlimit (0.f, 1.f, ms / e.total), r.getBottom() - r.getHeight() * e.at (ms) };
+}
+
+WaveMonitor::Node WaveMonitor::nodeAt (juce::Point<float> pos, bool filter) const
+{
+    const auto r = curveArea();
+    const auto e = shape (filter);
+    Node best = Node::None;
+    float nearest = 11.f;
+    for (auto n : { Node::Attack, Node::Decay, Node::Release })
+    {
+        if (filter && n != Node::Decay) continue;           // the filter has no separate attack or release
+        const float d = nodePosition (r, e, n).getDistanceFrom (pos);
+        if (d < nearest) { nearest = d; best = n; }
+    }
+    return best;
 }
 
 void WaveMonitor::paint (juce::Graphics& g)
 {
     const auto& s = skinOf (*this);
     auto r = getLocalBounds().toFloat();
-    g.setColour (s.oledFrame); g.fillRoundedRectangle (r, 5.f);
+    g.setColour (s.oledFrame); g.fillRoundedRectangle (r, 3.f);
     g.setColour (s.oledBg);
-    g.fillRoundedRectangle (wavePane(), 3.f);
-    g.fillRoundedRectangle (envPane(), 3.f);
+    g.fillRoundedRectangle (wavePane(), 1.5f);
+    g.fillRoundedRectangle (envPane(), 1.5f);
 
     if (! proc.isMonitorOn())
     {
@@ -149,19 +200,35 @@ void WaveMonitor::paint (juce::Graphics& g)
     g.strokePath (p, juce::PathStrokeType (1.3f));
 
     // ---- envelopes ------------------------------------------------------------------
-    auto e = envPane().reduced (5.f, 4.f);
-    auto text = e.removeFromTop (12.f);
-    g.setFont (panelFont (9.5f, false));
-    g.setColour (s.oledText.withAlpha (0.8f));
-    g.drawText ("AMP", text, juce::Justification::centredLeft);
-    g.setColour (s.gridSlide);
-    g.drawText ("FILTER", text, juce::Justification::centred);
-    g.setColour (s.oledText.withAlpha (0.8f));
-    g.drawText ("S " + juce::String (juce::roundToInt (value (pid::ampSustain) * 100.f)) + "%", text, juce::Justification::centredRight);
-    g.setColour (s.gridSlide.withAlpha (0.75f));
-    g.strokePath (envelopePath (e, true), juce::PathStrokeType (1.2f));
-    g.setColour (s.oledText);
-    g.strokePath (envelopePath (e, false), juce::PathStrokeType (1.8f));
+    const bool filter = editingFilter();
+    auto colourOf = [&s] (bool f) { return f ? s.gridSlide : s.oledText; };
+    g.setFont (panelFont (9.5f));
+    for (bool f : { false, true })
+    {
+        const auto t = tab (f);
+        g.setColour (colourOf (f).withAlpha (f == filter ? 1.f : 0.5f));
+        g.drawText (f ? "FILTER" : "AMP", t, juce::Justification::centredLeft, false);
+        if (f == filter) g.fillRect (t.withTrimmedRight (5.f).removeFromBottom (1.f));
+    }
+    g.setColour (colourOf (filter));
+    g.drawText ("SUS " + juce::String (juce::roundToInt (value (filter ? pid::fenvSustain : pid::ampSustain) * 100.f)) + "%",
+                header(), juce::Justification::centredRight, false);
+
+    const auto e = curveArea();
+    g.setColour (colourOf (! filter).withAlpha (0.45f));
+    g.strokePath (envelopePath (e, shape (! filter)), juce::PathStrokeType (1.2f));
+    const auto active = shape (filter);
+    g.setColour (colourOf (filter));
+    g.strokePath (envelopePath (e, active), juce::PathStrokeType (1.8f));
+    for (auto n : { Node::Attack, Node::Decay, Node::Release })
+    {
+        if (filter && n != Node::Decay) continue;
+        const auto box = juce::Rectangle<float> (7.f, 7.f).withCentre (nodePosition (e, active, n));
+        g.setColour (dragging && n == dragNode ? colourOf (filter) : s.oledBg);
+        g.fillRect (box);
+        g.setColour (colourOf (filter));
+        g.drawRect (box, 1.3f);
+    }
 }
 
 void WaveMonitor::setParam (const char* id, float real, bool completeGesture)
@@ -174,33 +241,89 @@ void WaveMonitor::setParam (const char* id, float real, bool completeGesture)
     }
 }
 
+void WaveMonitor::showMenu()
+{
+    const bool filter = editingFilter(), on = proc.isMonitorOn();
+    juce::PopupMenu m;
+    m.addSectionHeader ("Envelope to edit");
+    m.addItem ("Amp",    on, ! filter, [this] { setTarget (false); });
+    m.addItem ("Filter", on, filter,   [this] { setTarget (true); });
+    m.addSeparator();
+    m.addItem ("Reset Curve", on, false, [this] { setParam (pid::envCurve, 0.f, true); });
+    m.addItem ("Monitor Power", true, on, [this, on] { proc.setMonitorOn (! on); updateRunning(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition().withDeletionCheck (*this));
+}
+
+void WaveMonitor::mouseMove (const juce::MouseEvent& e)
+{
+    const bool grab = proc.isMonitorOn() && envPane().contains (e.position) && nodeAt (e.position, editingFilter()) != Node::None;
+    setMouseCursor (grab ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
 void WaveMonitor::mouseDown (const juce::MouseEvent& e)
 {
-    if (! proc.isMonitorOn() || ! envPane().contains (e.position) || e.mods.isPopupMenu()) return;
+    if (e.mods.isPopupMenu()) { showMenu(); return; }
+    if (! proc.isMonitorOn() || ! envPane().contains (e.position)) return;
+    for (bool f : { false, true })
+        if (tab (f).expanded (2.f).contains (e.position)) { setTarget (f); return; }
+
+    dragNode = nodeAt (e.position, editingFilter());
+    if (dragNode == Node::None && nodeAt (e.position, ! editingFilter()) != Node::None)
+    {
+        setTarget (! editingFilter());                       // grabbed a point of the curve behind
+        dragNode = nodeAt (e.position, editingFilter());
+    }
+    if (dragNode == Node::None) dragNode = Node::Decay;       // anywhere else moves the whole curve
+
+    const bool filter = editingFilter();
+    const auto now = shape (filter);
+    heldGate = now.gate; heldTotal = now.total;
+    msPerPixel = now.total / juce::jmax (20.f, curveArea().getWidth());
+    switch (dragNode)
+    {
+        case Node::Attack:  gesture = { pid::ampAttack };  startA = value (pid::ampAttack); break;
+        case Node::Release: gesture = { pid::ampRelease }; startA = value (pid::ampRelease); break;
+        default:
+            if (filter) gesture = { pid::fenvDecay, pid::fenvSustain };
+            else        gesture = { pid::mainDecay, pid::ampSustain };
+            startA = value (gesture[0]); startB = value (gesture[1]);
+            break;
+    }
     dragging = true;
-    startDecay = value (pid::mainDecay); startSustain = value (pid::ampSustain);
-    for (auto* id : { pid::mainDecay, pid::ampSustain }) proc.apvts.getParameter (id)->beginChangeGesture();
+    for (auto* id : gesture) proc.apvts.getParameter (id)->beginChangeGesture();
+    repaint();
 }
 
 void WaveMonitor::mouseDrag (const juce::MouseEvent& e)
 {
     if (! dragging) return;
     const auto d = e.getOffsetFromDragStart().toFloat();
-    setParam (pid::mainDecay, startDecay * std::exp2 (d.x / 40.f), false);
-    setParam (pid::ampSustain, startSustain - d.y / juce::jmax (20.f, envPane().getHeight()), false);
-    if (onTouch) onTouch (std::abs (d.x) > std::abs (d.y) ? pid::mainDecay : pid::ampSustain);
+    if (dragNode == Node::Decay)
+    {
+        setParam (gesture[0], startA + d.x * msPerPixel / 0.5f, false);                     // the point sits half-way down the decay
+        setParam (gesture[1], startB - d.y / juce::jmax (20.f, curveArea().getHeight()), false);
+        if (onTouch) onTouch (std::abs (d.x) > std::abs (d.y) ? gesture[0] : gesture[1]);
+    }
+    else
+    {
+        setParam (gesture[0], startA * std::exp2 (d.x / 22.f), false);                      // times spanning 0.3 ms to 3 s
+        if (onTouch) onTouch (gesture[0]);
+    }
+    repaint();
 }
 
 void WaveMonitor::mouseUp (const juce::MouseEvent&)
 {
     if (! dragging) return;
-    dragging = false;
-    for (auto* id : { pid::mainDecay, pid::ampSustain }) proc.apvts.getParameter (id)->endChangeGesture();
+    dragging = false; dragNode = Node::None;
+    for (auto* id : gesture) proc.apvts.getParameter (id)->endChangeGesture();
+    gesture.clear();
+    repaint();
 }
 
 void WaveMonitor::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (! proc.isMonitorOn() || ! envPane().contains (e.position)) return;
+    if (! proc.isMonitorOn() || ! curveArea().contains (e.position)) return;
     setParam (pid::envCurve, 0.f, true);
     if (onTouch) onTouch (pid::envCurve);
 }

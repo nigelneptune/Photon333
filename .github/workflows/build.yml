@@ -72,6 +72,8 @@ jobs:
           $rows = @($out | Select-String -Pattern 'peak' | ForEach-Object { ($_.Line -replace '\s+', ' ').Trim() })
           for ($i = 0; $i -lt $rows.Count; $i += 3) { Write-Output ("::notice title=preset level::" + (($rows[$i..([Math]::Min($i + 2, $rows.Count - 1))]) -join ' || ')) }
           Write-Output ("::notice title=recall::" + (($out | Select-String -Pattern "^(ok  |FAIL) state" | ForEach-Object { $_.Line.Trim() }) -join " || "))
+          $st = @($out | Select-String -Pattern "^(ok  |FAIL) stereo" | ForEach-Object { $_.Line.Trim() })
+          for ($i = 0; $i -lt $st.Count; $i += 6) { Write-Output ("::notice title=stereo::" + (($st[$i..([Math]::Min($i + 5, $st.Count - 1))]) -join " || ")) }
           if ($code -ne 0) { exit 1 }
 
       - name: Validate VST3 with pluginval
@@ -112,6 +114,7 @@ jobs:
           $vst3 = Get-ChildItem build -Recurse -Directory -Filter "Neptune Photon 333.vst3" | Select-Object -First 1
           Copy-Item $vst3.FullName dist -Recurse
           Get-ChildItem build -Recurse -Filter "Neptune Photon 333.exe" | Select-Object -First 1 | Copy-Item -Destination dist
+          Copy-Item "WHATS NEW.txt" dist
           if (Test-Path pluginval.log) { Copy-Item pluginval.log dist }
 
       - uses: actions/upload-artifact@v4
@@ -147,7 +150,8 @@ jobs:
           TEST=$(find build -type f -name PhotonDspTest -perm -111 | head -n 1)
           "$TEST"
           PTEST=$(find build -type f -name PhotonPresetTest -perm -111 | head -n 1)
-          "$PTEST"
+          "$PTEST" > ptest.log 2>&1 || { grep "^FAIL" ptest.log | head -8 | sed "s/^/::error title=mac processor test::/"; exit 1; }
+          grep -v "^IMG:" ptest.log
 
       - name: Install AU and run auval
         run: |
@@ -165,6 +169,7 @@ jobs:
           mkdir dist
           cp -R "$(find build -type d -name 'Neptune Photon 333.component' | head -n 1)" dist/
           cp -R "$(find build -type d -name 'Neptune Photon 333.vst3' | head -n 1)" dist/
+          cp "WHATS NEW.txt" dist/
           cd dist && zip -qry ../NeptunePhoton333-macOS.zip .
 
       - uses: actions/upload-artifact@v4
@@ -203,6 +208,6 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --title "Neptune Photon 333 $TAG" \
-              --notes "Windows: unzip and copy the \"Neptune Photon 333.vst3\" folder to C:\\Program Files\\Common Files\\VST3, then rescan in your DAW. macOS: copy the .component to ~/Library/Audio/Plug-Ins/Components (and/or the .vst3 to ~/Library/Audio/Plug-Ins/VST3). See CHANGELOG.md for what's new."
+              --notes-file "artefacts/NeptunePhoton333-Windows-VST3/WHATS NEW.txt"
           fi
           gh release upload "$TAG" upload/*.zip --clobber

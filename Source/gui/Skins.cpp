@@ -194,7 +194,7 @@ void SkinLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     juce::Path arc;
     arc.addCentredArc (c.x, c.y, d * 0.41f, d * 0.41f, 0.f, start, angle, true);
     g.setColour (s.knobArc.withAlpha (0.9f));
-    g.strokePath (arc, juce::PathStrokeType (d * 0.035f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath (arc, juce::PathStrokeType (d * 0.03f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
 
     if (s.machined)
     {
@@ -271,12 +271,12 @@ void SkinLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
     const auto& s = *current;
     auto r = b.getLocalBounds().toFloat().reduced (1.5f);
     g.setColour (s.buttonEdge);
-    g.fillRoundedRectangle (r, 3.f);
+    g.fillRoundedRectangle (r, 2.f);
     auto face = r.reduced (2.f);
     auto col = s.buttonBody;
     if (down) col = col.darker (0.25f); else if (over) col = col.brighter (0.08f);
     g.setGradientFill (juce::ColourGradient (col.brighter (0.15f), face.getTopLeft(), col.darker (0.2f), face.getBottomLeft(), false));
-    g.fillRoundedRectangle (face, 2.f);
+    g.fillRoundedRectangle (face, 1.f);
     if (s.machined)
     {
         // tactile cap: top bevel catch-light, bottom shadow, travel when pressed
@@ -290,8 +290,10 @@ void SkinLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
     const bool on = b.getToggleState();
     auto led = face.removeFromTop (juce::jmin (8.f, face.getHeight() * 0.3f)).withSizeKeepingCentre (10.f, 5.f).translated (0.f, 3.f);
     g.setColour (on ? s.ledOn : s.ledOff);
-    g.fillRoundedRectangle (led, 1.5f);
-    if (on) { g.setColour (s.ledOn.withAlpha (0.35f)); g.fillRoundedRectangle (led.expanded (3.f), 4.f); }
+    g.fillRect (led);
+    g.setColour (juce::Colours::black.withAlpha (0.55f));                    // recessed window, not a glow
+    g.drawRect (led.expanded (0.5f), 0.8f);
+    if (on) { g.setColour (juce::Colours::white.withAlpha (0.45f)); g.fillRect (led.reduced (1.f, 0.f).removeFromTop (1.f)); }
 }
 
 void SkinLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
@@ -306,8 +308,8 @@ void SkinLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, 
 {
     const auto& s = *current;
     auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-    g.setColour (s.oledBg); g.fillRoundedRectangle (r, 3.f);
-    g.setColour (s.oledFrame); g.drawRoundedRectangle (r, 3.f, 1.f);
+    g.setColour (s.oledBg); g.fillRoundedRectangle (r, 1.5f);
+    g.setColour (s.oledFrame); g.drawRoundedRectangle (r, 1.5f, 1.f);
     juce::Path tri; tri.addTriangle ((float) w - 14.f, h * 0.4f, (float) w - 6.f, h * 0.4f, (float) w - 10.f, h * 0.62f);
     g.setColour (s.oledText); g.fillPath (tri);
 }

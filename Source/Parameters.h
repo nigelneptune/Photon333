@@ -129,13 +129,17 @@ namespace pid
     inline constexpr const char* phaserDepth = "fx_phDepth";
     inline constexpr const char* phaserFb    = "fx_phFeedback";
     inline constexpr const char* phaserMix   = "fx_phMix";
+
+    // --- v0.1.4: stereo ------------------------------------------------------------
+    inline constexpr const char* stereoSpread = "stereo_spread"; // 0 % = mono voice, above = a voice per side
+    inline constexpr const char* fxTrim       = "fx_trim";       // dB, after phaser + chorus
 }
 
 namespace Photon
 {
     inline constexpr int kNumPatterns = 16;
     inline constexpr int kMaxSteps    = 64;
-    inline constexpr const char* kVersion = "0.1.3";
+    inline constexpr const char* kVersion = "0.1.4";
 
     /** Scales offered by RND (index = rnd_scale value). Semitone masks. */
     juce::StringArray rndScaleNames();
