@@ -174,10 +174,12 @@ public:
     {
         fs = rate;
         wet.setLength ((int) (0.012f * fs));
+        lo1.setCutoff (90.f, fs); lo2.setCutoff (90.f, fs);
         reset();
     }
     void reset() noexcept
     {
+        lo1.reset(); lo2.reset();
         for (int c = 0; c < 2; ++c) { side[c] = {}; side[c].a = target (c); }
         countdown = 0; dirty = false;
         wet.snap (p.on ? p.mix : 0.f);
@@ -189,7 +191,7 @@ public:
     {
         if (wet.isZero())
         {
-            if (dirty) { for (int c = 0; c < 2; ++c) { side[c] = {}; side[c].a = target (c); } dirty = false; }
+            if (dirty) reset();
             return;
         }
         dirty = true;
@@ -204,8 +206,15 @@ public:
                 for (int c = 0; c < 2; ++c) side[c].step = (target (c) - side[c].a) / (float) kCtl;
             }
             const float w = 0.5f * wet.next();
-            L[i] = side[0].tick (L[i], inGain, fb, w);
-            R[i] = side[1].tick (R[i], inGain, fb, w);
+            const float dl = side[0].tick (L[i], inGain, fb, w);
+            const float dr = side[1].tick (R[i], inGain, fb, w);
+            // The sides sweep apart, but not in the bass: share that part between them.
+            const float d = dl - dr;
+            float hi = d - lo1.process (d);
+            hi -= lo2.process (hi);
+            const float low = 0.5f * (d - hi);
+            L[i] += dl - low;
+            R[i] += dr + low;
         }
     }
 
@@ -216,13 +225,14 @@ private:
     struct Side
     {
         float z[6] {}, last = 0.f, a = 0.f, step = 0.f;
+        /** Returns what the effect adds to x. */
         float tick (float x, float inGain, float fb, float w) noexcept
         {
             a += step;
             float y = x * inGain + fb * last;
             for (auto& s : z) { const float o = a * y + s; s = y - a * o; y = o; }
             last = isSane (y) ? y : 0.f;
-            return x + w * (last - x);
+            return w * (last - x);
         }
     };
 
@@ -235,6 +245,7 @@ private:
     }
     PhaserParams p;
     Side side[2];
+    OnePoleLP lo1, lo2;
     float fs = 44100.f, phase = 0.f;
     int countdown = 0;
     bool dirty = false;
@@ -314,14 +325,14 @@ public:
             bufR[(size_t) pos] = R[i] + v.feedback * lastR;
             const float dl = (v.baseMs + dep * softSine (phase)) * msToSmp;
             const float dr = (v.baseMs + dep * softSine (phase + v.phaseR)) * msToSmp;
-            const float dry = 1.f - 0.4f * w;
+            const float dry = 1.f - 0.25f * w;
 
             if (v.sideOnly)
             {
                 // Pure side signal made from the middle, so L + R is always the dry signal.
                 float s = 0.5f * (tap (bufL, dl) + tap (bufR, dl) - tap (bufL, dr) - tap (bufR, dr));
                 s -= hpL.process (s);
-                s *= 0.5f * w;
+                s *= 0.6f * w;
                 L[i] = L[i] * dry + s;
                 R[i] = R[i] * dry - s;
             }

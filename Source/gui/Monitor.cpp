@@ -30,7 +30,7 @@ void WaveMonitor::updateRunning()
     const bool filter = editingFilter();
     setTooltip (juce::String (filter ? "FILTER envelope: drag the point for Decay and Sustain."
                                      : "AMP envelope: drag the points for Attack, Decay + Sustain, and Release.")
-                + " SUS is Sustain, the level a held note settles at (" + (filter ? "Flt Sustain" : "Amp Sustain")
+                + " SUS is Sustain, the level a held note settles at (" + (filter ? "Flt Sus" : "Amp Sustain")
                 + " knob). Right-click: choose Amp or Filter. Wheel: Curve. Double-click: reset Curve.");
     lastEnv = -1; wasQuiet = false;
     repaint();

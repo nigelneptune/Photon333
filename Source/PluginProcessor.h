@@ -67,6 +67,8 @@ public:
     bool isMonitorOn() const noexcept   { return monitorOn.load(); }
     void setMonitorOn (bool b)          { if (monitorOn.exchange (b) != b) uiStateChanged(); }
     int  getGridPage() const noexcept   { return gridPage.load(); }
+    /** False until the host has started the audio: the live values below mean nothing before that. */
+    bool hasRun() const noexcept        { return audioSeen.load (std::memory_order_relaxed); }
     /** Envelope the monitor edits: 0 = Amp, 1 = Filter. */
     int  getMonitorTarget() const noexcept { return monitorTarget.load(); }
     void setMonitorTarget (int t)       { t = juce::jlimit (0, 1, t); if (monitorTarget.exchange (t) != t) uiStateChanged(); }
@@ -200,6 +202,7 @@ private:
     std::atomic<bool> basicMode { false }, monitorOn { true }, scopeActive { false };
     std::atomic<int> gridPage { 0 }, monitorTarget { 0 }, stateRevision { 0 }, scopePos { 0 };
     std::array<std::atomic<float>, (size_t) kScopeSize> scope {};
+    std::atomic<bool> audioSeen { false };
     std::atomic<double> preparedRate { 44100.0 };
     std::atomic<int> preparedBlock { 0 }, lastBlock { 0 };
     int presetIndex = 0;

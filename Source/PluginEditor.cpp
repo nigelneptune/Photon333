@@ -53,10 +53,10 @@ PhotonPanel::PhotonPanel (PhotonProcessor& p, SkinLookAndFeel& l)
     // ---- Row 4: ENVELOPE | MONITOR | 777 / 303 MODS | PERFORMANCE | OUTPUT ----------------------
     rows.push_back ({ { "ENVELOPE", { 20, 486, 440, 134 } },
         { E (pid::envMode, "Mode", { "303", "Blip" }), K (pid::ampAttack, "Attack"), K (pid::envCurve, "Curve"),
-          K (pid::fenvSustain, "Flt Sustain"), K (pid::accFltDecay, "Acc Flt Dec"), B (pid::oscRetrig, "TIGHT") } });
+          K (pid::fenvSustain, "Flt Sus"), K (pid::accFltDecay, "Acc Flt Dec"), B (pid::oscRetrig, "TIGHT") } });
     extraSections.push_back ({ "MONITOR", { 470, 486, 240, 134 } });
     rows.push_back ({ { "777 / 303 MODS", { 720, 486, 310, 134 } },
-        { B (pid::modEnvPlus, "ENV MOD+"), B (pid::modAccPlus, "ACCENT+"), K (pid::modRubber, "Rubber"),
+        { B (pid::modEnvPlus, "ENV+"), B (pid::modAccPlus, "ACC+"), K (pid::modRubber, "Rubber"),
           K (pid::preDrive, "Pre Drive"), B (pid::modZeroGlide, "0 GLIDE") } });
     rows.push_back ({ { "MANUAL", { 1040, 486, 110, 134 } },
         { M (pid::manAccent, "ACC"), M (pid::manSlide, "SLIDE") } });

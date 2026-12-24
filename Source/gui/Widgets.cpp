@@ -343,11 +343,12 @@ void OledDisplay::paint (juce::Graphics& g)
     static const char* rates[] = { "1/8", "1/16", "1/16T", "1/32" };
     g.setFont (monoFont (12.f));
     g.setColour (s.oledText);
-    const float fc = proc.getLiveCutoff();
+    const float fc  = proc.hasRun() ? proc.getLiveCutoff() : val (pid::fltCutoff);
+    const double bpm = proc.hasRun() ? (double) proc.getHostBpm() : (double) val (pid::seqTempo);
     const float gr = proc.getLimiterGrDb();
     // (String::formatted's %s is wide-char on Windows, so build this line by concatenation)
     juce::String info;
-    info << juce::String (proc.getHostBpm(), 1) << " BPM  "
+    info << juce::String (bpm, 1) << " BPM  "
          << rates[juce::jlimit (0, 3, (int) val (pid::seqRate))]
          << "  SW " << (int) val (pid::seqSwing) << "%  "
          << (val (pid::fltSlope) > 0.5f ? "7P" : "3P")

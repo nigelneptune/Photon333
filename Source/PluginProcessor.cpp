@@ -379,6 +379,7 @@ void PhotonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (n <= 0 || osHQ == nullptr || osEco == nullptr) return;
     if (n > work.getNumSamples()) { buffer.clear(); return; }   // host broke its max-block promise
     lastBlock.store (n, std::memory_order_relaxed);
+    audioSeen.store (true, std::memory_order_relaxed);
 
     if (panicRequest.exchange (false))
     {

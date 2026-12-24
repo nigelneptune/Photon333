@@ -8,7 +8,8 @@ namespace Photon::dsp
     All buffers are allocated in prepare(); process() is allocation- and lock-free.
 
     Width works on the side signal only: it opens up whatever stereo is already there and
-    adds a short-delayed, high-passed copy of the middle with opposite signs. L + R never
+    adds a high-passed, phase-rotated copy of the middle with opposite signs. The rotation
+    (all-pass at 60 Hz + 0.3 ms) keeps the two sides equally loud on every bass note. L + R never
     changes, so the mono fold-down is untouched and the bass stays centred. At 0 % the
     input passes through as it is. */
 class OutputStage
@@ -19,8 +20,10 @@ public:
         fs = (float) sampleRate;
         delay.assign (4096, 0.f);
         widx = 0;
-        delaySamples = std::clamp ((int) std::lround (0.0009 * sampleRate), 1, 4000);   // 0.9 ms
+        delaySamples = std::clamp ((int) std::lround (0.0003 * sampleRate), 1, 4000);   // 0.3 ms
         sideHpLp.reset(); sideHpLp.setCutoff (150.f, fs);
+        sideHp2.reset();  sideHp2.setCutoff (150.f, fs);
+        sideAp.reset();   sideAp.setCutoff (60.f, fs);
         relCoef = std::exp (-1.f / (0.120f * fs));                                     // 120 ms release
         boost.setLength ((int) (0.05f * fs)); width.setLength ((int) (0.05f * fs));
         boost.snap (boost.target > 0.f ? boost.target : 1.f); width.snap (width.target);
@@ -45,9 +48,11 @@ public:
             int ridx = widx - delaySamples; if (ridx < 0) ridx += (int) delay.size();
             widx = (widx + 1) & ((int) delay.size() - 1);              // size is a power of two
             const float d = delay[(size_t) ridx];
-            const float hp = d - sideHpLp.process (d);                   // keep lows mono
+            float hp = d - sideHpLp.process (d);                         // keep lows mono
+            hp -= sideHp2.process (hp);
+            hp = 2.f * sideAp.process (hp) - hp;
             const float w = width.next();
-            const float s = 0.6f * w * (hp + 0.5f * (ml - mr));
+            const float s = w * (0.8f * hp + 0.3f * (ml - mr));
 
             float l = ml + s, r = mr - s;
 
@@ -65,7 +70,7 @@ public:
                 gr = 1.f;
             }
 
-            if (! isSane (l) || ! isSane (r)) { l = r = 0.f; std::fill (delay.begin(), delay.end(), 0.f); sideHpLp.reset(); }
+            if (! isSane (l) || ! isSane (r)) { l = r = 0.f; std::fill (delay.begin(), delay.end(), 0.f); sideHpLp.reset(); sideHp2.reset(); sideAp.reset(); }
 
             if (R != nullptr) { L[i] = l; R[i] = r; }
             else              { L[i] = 0.5f * (l + r); }
@@ -84,7 +89,7 @@ private:
     float fs = 44100.f;
     std::vector<float> delay;
     int widx = 0, delaySamples = 40;
-    OnePoleLP sideHpLp;
+    OnePoleLP sideHpLp, sideHp2, sideAp;
     Smooth boost, width;
     float relCoef = 0.999f, gr = 1.f;
     bool limiterOn = true;

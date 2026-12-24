@@ -75,7 +75,7 @@ sequencer runs with **Key Trans** on, incoming MIDI notes transpose the pattern
 | 1 | **Oscillator A** (Control, Pitch, Fine, Shape, Level, Sub Level) · **Decay** (Accent, Main) · **Amplifier** (Shape, Bass, Gain Type, Overdrive, Accent, Sustain, Release, Volume) |
 | 2 | **Oscillator B** (Control, Pitch, Detune, Shape, Level, Sub Level, Sync) · **Noise / Drift** · **Filter** (Gain, Slope 3/7, Cutoff, Resonance, Res Max, Accent, HPF Cutoff) |
 | 3 | **Glide** · **Pitch Modulation** · **Filter Modulation** · **LFO** |
-| 4 | **Envelope** (Mode, Attack, Curve, Flt Sustain, Acc Flt Decay, Tight) / **Monitor** (waveform + envelopes, PWR) / **777 / 303 Mods** / **Manual** / **Stereo** (Spread, Width) / **Output** (Boost, Limit, Quality) |
+| 4 | **Envelope** (Mode, Attack, Curve, Flt Sus, Acc Flt Decay, Tight) / **Monitor** (waveform + envelopes, PWR) / **777 / 303 Mods** / **Manual** / **Stereo** (Spread, Width) / **Output** (Boost, Limit, Quality) |
 | 5 | **Distortion** (On, Type, Drive, Tone, Mix, Trim) / **Chorus** (On, Style, Rate, Depth, Blend) / **Phaser** (On, Rate, Depth, Feedback, Mix) / **Master FX** (FX Trim, Bypass) |
 | Strip | **Clock** (Run, Host Sync, Tempo, Swing, Humanize) · **Pattern** (Rate, Length, Chain 1-8, Transpose, Key Trans) · **Information** OLED · **Remix** (X, Active, Y) · **Edit** · **Step Editor** (Gate, Note, Octave, Accent, Slide, Tie, Prob, Ratchet) · **Pattern Select** 1-16 |
 | Tools | Undo · Redo · Nudge < > · RND + scale / root / density · Bake Remix · Browse · Import .syx · Drag MIDI |
