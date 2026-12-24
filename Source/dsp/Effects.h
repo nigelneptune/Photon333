@@ -174,12 +174,10 @@ public:
     {
         fs = rate;
         wet.setLength ((int) (0.012f * fs));
-        lo1.setCutoff (90.f, fs); lo2.setCutoff (90.f, fs);
         reset();
     }
     void reset() noexcept
     {
-        lo1.reset(); lo2.reset();
         for (int c = 0; c < 2; ++c) { side[c] = {}; side[c].a = target (c); }
         countdown = 0; dirty = false;
         wet.snap (p.on ? p.mix : 0.f);
@@ -208,13 +206,9 @@ public:
             const float w = 0.5f * wet.next();
             const float dl = side[0].tick (L[i], inGain, fb, w);
             const float dr = side[1].tick (R[i], inGain, fb, w);
-            // The sides sweep apart, but not in the bass: share that part between them.
-            const float d = dl - dr;
-            float hi = d - lo1.process (d);
-            hi -= lo2.process (hi);
-            const float low = 0.5f * (d - hi);
-            L[i] += dl - low;
-            R[i] += dr + low;
+            const float makeup = 1.f + 0.3f * w;                 // the notches take some level away
+            L[i] = (L[i] + dl) * makeup;
+            R[i] = (R[i] + dr) * makeup;
         }
     }
 
@@ -245,7 +239,6 @@ private:
     }
     PhaserParams p;
     Side side[2];
-    OnePoleLP lo1, lo2;
     float fs = 44100.f, phase = 0.f;
     int countdown = 0;
     bool dirty = false;
@@ -332,7 +325,7 @@ public:
                 // Pure side signal made from the middle, so L + R is always the dry signal.
                 float s = 0.5f * (tap (bufL, dl) + tap (bufR, dl) - tap (bufL, dr) - tap (bufR, dr));
                 s -= hpL.process (s);
-                s *= 0.6f * w;
+                s *= 0.8f * w;
                 L[i] = L[i] * dry + s;
                 R[i] = R[i] * dry - s;
             }
@@ -349,8 +342,9 @@ public:
                 }
                 tl -= hpL.process (tl);
                 tr -= hpR.process (tr);
-                L[i] = L[i] * dry + 0.85f * w * tl;
-                R[i] = R[i] * dry + 0.85f * w * tr;
+                const float mid = 0.5f * (tl + tr), sd = 0.8f * (tl - tr);     // side pushed out by 4 dB
+                L[i] = L[i] * dry + 0.85f * w * (mid + sd);
+                R[i] = R[i] * dry + 0.85f * w * (mid - sd);
             }
             pos = (pos + 1) & mask;
         }

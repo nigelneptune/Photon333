@@ -207,8 +207,8 @@ directly into the oversampled buffer and the up-sampling filters are never used.
 | Spread start phase | 0.12 cycle on the right | short plucks are wide from the first cycle |
 | Side high-pass | 90 Hz, 12 dB/oct | bass identical on both sides |
 | Phaser L/R LFO offset | 0.35 cycle | notches move across the field |
-| Chorus wet crossover / gain | 110 Hz / 0.85 (was 180 Hz / 0.6) | an acid bass has little above 200 Hz to widen |
-| Phaser side high-pass | 90 Hz, 12 dB/oct | bass stays centred |
+| Chorus wet crossover / gain | 110 Hz / 0.85, side +4 dB (was 180 Hz / 0.6) | an acid bass has little above 200 Hz to widen |
+| Output side high-pass | 75 Hz, 12 dB/oct | low bass stays centred whatever the effects do |
 | Width side | 0.8 above 150 Hz, 12 dB/oct, all-pass 60 Hz + 0.3 ms (was 0.35 above 220 Hz, 0.9 ms) | same reason; the delay alone made one side up to 6.7 dB louder on some notes, now about 2.5 dB at worst |
 
 `Tests/StereoTest.cpp` measures side level, balance, mono fold-down and bass centring for each.

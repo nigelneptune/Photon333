@@ -199,21 +199,21 @@ const std::vector<FactoryPreset>& factoryPresets()
           { { pid::fltCutoff, 420.f }, { pid::fltRes, 0.78f }, { pid::fltResMax, 0.9f }, { pid::fenvAmt, 3.4f }, { pid::fenvDecay, 280.f },
             { pid::fltAccent, 0.75f }, { pid::ampAccent, 0.25f }, { pid::mainDecay, 500.f }, { pid::ampSustain, 0.8f }, { pid::bassBoost, 1 }, { pid::ampRelease, 90.f },
             { pid::stereoSpread, 100.f }, { pid::outWidth, 40.f }, { pid::chorusOn, 1 }, { pid::chorusStyle, 2 }, { pid::chorusMix, 0.6f },
-            { pid::volume, -7.f }, { pid::seqTempo, 128.f } },
+            { pid::volume, -4.f }, { pid::seqTempo, 128.f } },
           "A1 A1a A2s E2 A1 G1a A1s A2 C2a A1 D#2s E2 A1 A1 G2as A1" },
 
         { "25 Twin Phase Drive",
           { { pid::fltCutoff, 520.f }, { pid::fltRes, 0.6f }, { pid::fenvAmt, 3.0f }, { pid::fenvDecay, 320.f }, { pid::oscAShape, 0.4f },
             { pid::ampAccent, 0.25f }, { pid::mainDecay, 500.f }, { pid::ampSustain, 0.7f }, { pid::bassBoost, 1 }, { pid::ampRelease, 120.f }, { pid::distOn, 1 }, { pid::distType, 0 },
             { pid::distDrive, 0.4f }, { pid::stereoSpread, 70.f }, { pid::phaserOn, 1 }, { pid::phaserRate, 0.18f }, { pid::phaserDepth, 0.75f },
-            { pid::phaserFb, 0.4f }, { pid::phaserMix, 0.8f }, { pid::volume, -6.f }, { pid::seqTempo, 126.f } },
+            { pid::phaserFb, 0.4f }, { pid::phaserMix, 0.8f }, { pid::volume, -2.f }, { pid::seqTempo, 126.f } },
           "E1 - E2 E1a - E1 G1s E1 E2a - E1 D2s E1 - B1 E1a" },
 
         { "26 Wide Open Blip",
           { { pid::envMode, 1 }, { pid::oscBLevel, 0.4f }, { pid::oscBFine, 7.f }, { pid::fltCutoff, 640.f }, { pid::fltRes, 0.45f },
             { pid::fenvAmt, 3.6f }, { pid::fenvDecay, 380.f }, { pid::ampAccent, 0.3f }, { pid::mainDecay, 460.f }, { pid::ampSustain, 0.3f }, { pid::bassBoost, 1 }, { pid::ampRelease, 160.f },
             { pid::stereoSpread, 100.f }, { pid::chorusOn, 1 }, { pid::chorusStyle, 1 }, { pid::chorusRate, 0.4f }, { pid::chorusMix, 0.5f },
-            { pid::volume, -10.f }, { pid::seqTempo, 124.f } },
+            { pid::volume, -5.f }, { pid::seqTempo, 124.f } },
           "C2 - D#2 G2a - C2 A#1s C2 - F2a G2 - C3s A#2 G2 -" },
     };
     return presets;

@@ -69,7 +69,7 @@ jobs:
           $code = $LASTEXITCODE
           $out | ForEach-Object { Write-Output $_ }
           # GitHub shows at most 10 notices per step: send three presets per notice.
-          $rows = @($out | Select-String -Pattern 'peak' | ForEach-Object { ($_.Line -replace '\s+', ' ').Trim() })
+          $rows = @($out | Select-String -Pattern 'dBFS\s+rms' | ForEach-Object { ($_.Line -replace '\s+', ' ').Trim() })
           for ($i = 0; $i -lt $rows.Count; $i += 3) { Write-Output ("::notice title=preset level::" + (($rows[$i..([Math]::Min($i + 2, $rows.Count - 1))]) -join ' || ')) }
           Write-Output ("::notice title=recall::" + (($out | Select-String -Pattern "^(ok  |FAIL) state" | ForEach-Object { $_.Line.Trim() }) -join " || "))
           $st = @($out | Select-String -Pattern "^(ok  |FAIL) stereo" | ForEach-Object { $_.Line.Trim() })
